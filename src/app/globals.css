@@ -6,19 +6,65 @@
   --ink: #141413;
   --ink-muted: #5C5954;
   --hairline: #E6E1D8;
+  --hairline-strong: #CFC9BE;
   --saffron: #E85D04;
+  --saffron-text: #B84700;
   --saffron-soft: #FFF1E6;
 }
 
 @theme inline {
   --color-background: var(--paper);
   --color-foreground: var(--ink);
-  --font-sans: var(--font-sans);
-  --font-serif: var(--font-serif);
-  --font-mono: var(--font-mono);
+  --font-sans: var(--font-jakarta), ui-sans-serif, system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), ui-serif, Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
 }
 
-body {
-  background: var(--paper);
-  color: var(--ink);
+@layer base {
+  html {
+    background-color: var(--paper);
+    color: var(--ink);
+    color-scheme: light;
+    scrollbar-width: thin;
+    scrollbar-color: #D6CFC2 transparent;
+  }
+
+  body {
+    background: var(--paper);
+    color: var(--ink);
+    text-rendering: optimizeLegibility;
+  }
+
+  ::selection {
+    background-color: rgba(232, 93, 4, 0.16);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 1.5px solid var(--ink);
+    outline-offset: 2px;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: #D6CFC2 transparent;
+  }
+
+  ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background-color: #D6CFC2;
+    border-radius: 3px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: #B5ADA0;
+  }
 }
