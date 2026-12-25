@@ -1,0 +1,36 @@
+import {
+  BYOK_HEADER,
+  DEMO_MAX_TURNS,
+  MAX_UPLOAD_BYTES,
+  type HealthResponse,
+} from "@/lib/types";
+
+export const maxDuration = 60;
+
+export async function GET(request: Request) {
+  // Reading request.headers opts this GET handler into dynamic execution
+  // under Next.js 16 cacheComponents without exporting `dynamic` or `runtime`.
+  const byokProvided = Boolean(request.headers.get(BYOK_HEADER)?.trim());
+
+  const payload: HealthResponse = {
+    app: "Parakh",
+    status: "ok",
+    sarvamKeyConfigured: Boolean(process.env.SARVAM_API_KEY?.trim()),
+    byokProvided,
+    limits: {
+      maxUploadBytes: MAX_UPLOAD_BYTES,
+      demoMaxTurns: DEMO_MAX_TURNS,
+    },
+    models: {
+      docAi: "sarvam-vision (/doc-ai/v1/job/parse)",
+      stt: "saaras:v4 (codemix)",
+      decision: "sarvam-prism (/v2/systemone)",
+      llm: "sarvam-105b-conversations (/v2/chat/completions)",
+      tts: "bulbul:v4-flash (mp3 /text-to-speech)",
+    },
+  };
+
+  return Response.json(payload, {
+    headers: { "Cache-Control": "no-store" },
+  });
+}

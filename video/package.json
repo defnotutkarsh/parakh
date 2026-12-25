@@ -1,0 +1,20 @@
+{
+  "name": "parakh-video",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remotion launch & daily progress video studio for Parakh (Sarvam Year-End Hackathon)",
+  "scripts": {
+    "dev": "remotion studio src/index.ts",
+    "render:day1": "remotion render src/index.ts ParakhDay1Teaser out/parakh-day1-teaser.mp4 --codec=h264"
+  },
+  "dependencies": {
+    "@remotion/cli": "^4.0.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "remotion": "^4.0.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.0.0",
+    "typescript": "^5.7.0"
+  }
+}

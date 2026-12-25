@@ -1,0 +1,329 @@
+export type LanguageMode = "hinglish" | "en-IN" | "hi-IN" | "ta-IN" | "kn-IN";
+
+export const BYOK_HEADER = "x-sarvam-key";
+export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB (under Vercel 4.5 MB limit)
+export const DEMO_MAX_TURNS = 8;
+
+export interface LanguagePreset {
+  id: LanguageMode;
+  label: string;
+  shortLabel: string;
+  ttsLanguageCode: "en-IN" | "hi-IN" | "ta-IN" | "kn-IN";
+  sttMode: "codemix" | "transcribe";
+  speaker: string;
+  promptHint: string;
+}
+
+export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
+  hinglish: {
+    id: "hinglish",
+    label: "Hinglish",
+    shortLabel: "Hinglish",
+    ttsLanguageCode: "hi-IN",
+    sttMode: "codemix",
+    speaker: "kavya_hi_conversational",
+    promptHint:
+      "Speak natural urban Hinglish. Write all Hindi words in Devanagari script and all English words in Latin script so Bulbul speech synthesis pronounces both natively.",
+  },
+  "en-IN": {
+    id: "en-IN",
+    label: "Indian English",
+    shortLabel: "EN",
+    ttsLanguageCode: "en-IN",
+    sttMode: "codemix",
+    speaker: "simran_en_customer",
+    promptHint: "Speak crisp, warm Indian English suitable for a professional phone screen.",
+  },
+  "hi-IN": {
+    id: "hi-IN",
+    label: "Hindi",
+    shortLabel: "HI",
+    ttsLanguageCode: "hi-IN",
+    sttMode: "codemix",
+    speaker: "kavya_hi_conversational",
+    promptHint:
+      "Speak polite, natural conversational Hindi with common workplace English terms where natural. Write all Hindi words in Devanagari script and English workplace words in Latin script so Bulbul speech synthesis pronounces both natively.",
+  },
+  "ta-IN": {
+    id: "ta-IN",
+    label: "Tamil",
+    shortLabel: "TA",
+    ttsLanguageCode: "ta-IN",
+    sttMode: "codemix",
+    speaker: "kavya_hi_conversational",
+    promptHint:
+      "Speak natural, polite conversational Tamil in Tamil script with standard workplace English terms in Latin script.",
+  },
+  "kn-IN": {
+    id: "kn-IN",
+    label: "Kannada",
+    shortLabel: "KN",
+    ttsLanguageCode: "kn-IN",
+    sttMode: "codemix",
+    speaker: "kavya_hi_conversational",
+    promptHint:
+      "Speak natural, polite conversational Kannada in Kannada script with standard workplace English terms in Latin script.",
+  },
+};
+
+export type ThreeValued = "true" | "false" | "unknown";
+
+export type Stage2Type = "roleplay" | "scenario";
+
+export type InterviewStage = 1 | 2;
+
+export interface CompiledCriterion {
+  id: string;
+  label: string;
+  required: boolean;
+  probeHint: string;
+}
+
+export interface CompiledJD {
+  roleTitle: string;
+  summary: string;
+  criteria: CompiledCriterion[];
+  stage2Enabled: boolean;
+  stage2Type: Stage2Type;
+  stage2Brief: string;
+  keyterms: string[];
+  rawJd?: string;
+}
+
+export interface PolicyFlag {
+  criterionId: string;
+  label: string;
+  status: ThreeValued;
+  evidence: string;
+  required?: boolean;
+}
+
+export interface LatencyBreakdown {
+  saarasMs?: number;
+  prismMs?: number;
+  llmMs?: number;
+  bulbulMs?: number;
+  docAiMs?: number;
+  totalMs?: number;
+}
+
+export interface PrismScorecard {
+  verdict: "SHORTLIST" | "HOLD" | "REJECT";
+  scores: {
+    roleFit: number;
+    communication: number;
+    appliedRound: number;
+    policyMatch: number;
+  };
+  confidences?: {
+    roleFit: number;
+    communication: number;
+    appliedRound: number;
+  };
+  quotes: string[];
+  policyReasons: string[];
+  candidateTurns?: number;
+  shortCallGuardTriggered?: boolean;
+  updatedFlags?: PolicyFlag[];
+}
+
+export type CandidateStatus =
+  | "Pending"
+  | "Needs Probe"
+  | "Screened"
+  | "Shortlisted"
+  | "Hold"
+  | "Reject";
+
+export interface CandidateCriterionClaim {
+  status: ThreeValued;
+  evidence: string;
+}
+
+export interface CandidateFacts {
+  name: string | null;
+  phone: string | null;
+  email: string | null;
+  location: string | null;
+  totalExperienceMonths: number | null;
+  relevantExperienceMonths: number | null;
+  currentOrLastRole: string | null;
+  skills: string[];
+  languages: string[];
+  shiftAvailability: ThreeValued;
+  noticePeriodDays: number | null;
+  highlights: string[];
+  criterionClaims: Record<string, CandidateCriterionClaim>;
+}
+
+export interface CandidateRecord {
+  id: string;
+  name: string;
+  phone: string;
+  fileName: string;
+  status: CandidateStatus;
+  flags: PolicyFlag[];
+  probeQuestions: string[];
+  scorecard?: PrismScorecard;
+  facts?: CandidateFacts;
+  resumeHash?: string;
+  resumeText?: string;
+  cached?: boolean;
+  isSample?: boolean;
+  parseLatencyMs?: LatencyBreakdown;
+}
+
+// --- Unified API Error Contract ---
+
+export type ApiErrorCode =
+  | "BAD_REQUEST"
+  | "PAYLOAD_TOO_LARGE"
+  | "UNSUPPORTED_MEDIA_TYPE"
+  | "INVALID_BYOK_KEY"
+  | "MISSING_API_KEY"
+  | "RATE_LIMITED"
+  | "TURN_LIMIT_REACHED"
+  | "UPSTREAM_AUTH_ERROR"
+  | "UPSTREAM_RATE_LIMITED"
+  | "UPSTREAM_TIMEOUT"
+  | "UPSTREAM_ERROR"
+  | "DOC_AI_FAILED"
+  | "DOC_AI_TIMEOUT"
+  | "INTERNAL_ERROR";
+
+export interface ApiErrorDetail {
+  code: ApiErrorCode;
+  message: string;
+  retryAfterSec?: number;
+  canUseByok?: boolean;
+}
+
+export interface ApiErrorResponse {
+  error: ApiErrorDetail;
+}
+
+// --- GET /api/health ---
+
+export interface HealthResponse {
+  app: string;
+  status: "ok";
+  sarvamKeyConfigured: boolean;
+  byokProvided: boolean;
+  limits: {
+    maxUploadBytes: number;
+    demoMaxTurns: number;
+  };
+  models: {
+    docAi: string;
+    stt: string;
+    decision: string;
+    llm: string;
+    tts: string;
+  };
+}
+
+// --- POST /api/compile-jd ---
+
+export interface CompileJdRequest {
+  jdText: string;
+}
+
+export interface CompileJdResponse {
+  compiledJd: CompiledJD;
+  latency: LatencyBreakdown;
+  cached: boolean;
+}
+
+// --- POST /api/parse-resume ---
+// Request: multipart/form-data { file: File, compiledJd: JSON string, language?: LanguageMode }
+
+export interface ParseResumeResponse {
+  candidate: CandidateRecord;
+  cached: boolean;
+  latency: LatencyBreakdown;
+}
+
+// --- POST /api/voice-turn ---
+
+export type VoiceTurnMode = "start" | "turn";
+
+export interface TranscriptTurn {
+  role: "interviewer" | "candidate";
+  text: string;
+  stage: InterviewStage;
+  turnNumber: number;
+  languageCode?: string;
+}
+
+export type PrismStageRoute = "probe_more" | "start_stage2" | "wrap_up";
+
+export interface PrismGateSnapshot {
+  readyForStage2: boolean;
+  readyScore: number;
+  stageRoute: PrismStageRoute;
+  offTopic: boolean;
+  offTopicScore: number;
+  answerClarityPct: number;
+  confidence: number;
+}
+
+export type VoiceTurnCandidateContext = Pick<
+  CandidateRecord,
+  "id" | "name" | "flags" | "probeQuestions" | "facts"
+>;
+
+export interface VoiceTurnSessionState {
+  compiledJd: CompiledJD;
+  candidate: VoiceTurnCandidateContext;
+  language: LanguageMode;
+  stage: InterviewStage;
+  stage2Enabled?: boolean;
+  stage2Type?: Stage2Type;
+  turnCount: number;
+  transcript: TranscriptTurn[];
+}
+
+export interface VoiceTurnStartRequest {
+  mode: "start";
+  state: VoiceTurnSessionState;
+}
+
+export interface VoiceTurnResponse {
+  mode: VoiceTurnMode;
+  candidateTranscript: string;
+  detectedLanguage?: string;
+  emptyAudio: boolean;
+  interviewerText: string;
+  audioBase64: string;
+  audioMimeType: "audio/mpeg";
+  speaker: string;
+  stage: InterviewStage;
+  stageTransitioned: boolean;
+  stage2Type: Stage2Type;
+  turnCount: number;
+  maxTurns: number | null;
+  isCallComplete: boolean;
+  completionReason?: "turn_limit" | "wrap_up";
+  prismGate?: PrismGateSnapshot;
+  latency: LatencyBreakdown;
+  byokUsed: boolean;
+}
+
+// --- POST /api/scorecard ---
+
+export interface ScorecardRequest {
+  compiledJd: CompiledJD;
+  candidate: Pick<
+    CandidateRecord,
+    "id" | "name" | "phone" | "flags" | "probeQuestions" | "facts"
+  >;
+  transcript: TranscriptTurn[];
+  language: LanguageMode;
+  stageReached: InterviewStage;
+}
+
+export interface ScorecardResponse {
+  scorecard: PrismScorecard;
+  candidateStatus: CandidateStatus;
+  latency: LatencyBreakdown;
+}

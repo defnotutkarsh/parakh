@@ -1,0 +1,3 @@
+# Exclude local Remotion video studio & personal handoff from Vercel deployments
+video/
+HANDOFF.md

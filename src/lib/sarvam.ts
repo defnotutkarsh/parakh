@@ -1,0 +1,598 @@
+import {
+  BYOK_HEADER,
+  LANGUAGE_PRESETS,
+  type ApiErrorCode,
+  type ApiErrorResponse,
+  type LanguageMode,
+} from "./types";
+
+const SARVAM_BASE = "https://api.sarvam.ai";
+
+const DEFAULT_TIMEOUTS_MS = {
+  chat: 25_000,
+  prism: 10_000,
+  tts: 15_000,
+  stt: 20_000,
+  docAiCreate: 20_000,
+  docAiStatus: 10_000,
+  docAiResults: 15_000,
+} as const;
+
+export interface TimedResult<T> {
+  data: T;
+  latencyMs: number;
+}
+
+export class SarvamApiError extends Error {
+  readonly status: number;
+  readonly code: ApiErrorCode;
+  readonly retryAfterSec?: number;
+  readonly canUseByok?: boolean;
+
+  constructor(
+    status: number,
+    code: ApiErrorCode,
+    message: string,
+    options?: { retryAfterSec?: number; canUseByok?: boolean },
+  ) {
+    super(message);
+    this.name = "SarvamApiError";
+    this.status = status;
+    this.code = code;
+    this.retryAfterSec = options?.retryAfterSec;
+    this.canUseByok = options?.canUseByok;
+  }
+}
+
+export function createErrorResponse(
+  status: number,
+  code: ApiErrorCode,
+  message: string,
+  options?: { retryAfterSec?: number; canUseByok?: boolean },
+): Response {
+  const payload: ApiErrorResponse = {
+    error: {
+      code,
+      message,
+      ...(options?.retryAfterSec !== undefined ? { retryAfterSec: options.retryAfterSec } : {}),
+      ...(options?.canUseByok !== undefined ? { canUseByok: options.canUseByok } : {}),
+    },
+  };
+  const headers: Record<string, string> = { "Cache-Control": "no-store" };
+  if (options?.retryAfterSec !== undefined) {
+    headers["Retry-After"] = String(Math.max(1, Math.ceil(options.retryAfterSec)));
+  }
+  return Response.json(payload, { status, headers });
+}
+
+export function handleRouteError(err: unknown): Response {
+  if (err instanceof SarvamApiError) {
+    return createErrorResponse(err.status, err.code, err.message, {
+      retryAfterSec: err.retryAfterSec,
+      canUseByok: err.canUseByok,
+    });
+  }
+  const message =
+    err instanceof Error && err.message
+      ? err.message
+      : "Unexpected server error while processing request.";
+  return createErrorResponse(500, "INTERNAL_ERROR", message);
+}
+
+export function getByokHeader(headers: Headers): string | null {
+  return headers.get(BYOK_HEADER);
+}
+
+/**
+ * Resolves the Sarvam API key with strict BYOK semantics:
+ * - If `x-sarvam-key` header is present (even if blank/whitespace), trims it
+ *   and NEVER falls back to `process.env.SARVAM_API_KEY`.
+ * - If header is absent (`null` or `undefined`), uses `process.env.SARVAM_API_KEY`.
+ */
+export function resolveSarvamAuth(byokHeader?: string | null): {
+  key: string;
+  isByok: boolean;
+} {
+  if (byokHeader !== undefined && byokHeader !== null) {
+    const trimmed = byokHeader.trim();
+    if (!trimmed) {
+      throw new SarvamApiError(
+        401,
+        "INVALID_BYOK_KEY",
+        "The provided x-sarvam-key header is empty. Enter a valid Sarvam API key or clear it to use the demo key.",
+        { canUseByok: true },
+      );
+    }
+    return { key: trimmed, isByok: true };
+  }
+
+  const envKey = process.env.SARVAM_API_KEY?.trim();
+  if (!envKey) {
+    throw new SarvamApiError(
+      503,
+      "MISSING_API_KEY",
+      "Server SARVAM_API_KEY is not configured. Add your own key in BYOK settings to continue.",
+      { canUseByok: true },
+    );
+  }
+  return { key: envKey, isByok: false };
+}
+
+export function resolveSarvamKey(byokHeader?: string | null): string {
+  return resolveSarvamAuth(byokHeader).key;
+}
+
+function parseRetryAfter(headerValue: string | null): number | undefined {
+  if (!headerValue) return undefined;
+  const parsed = Number(headerValue.trim());
+  if (Number.isFinite(parsed) && parsed > 0) return Math.ceil(parsed);
+  return undefined;
+}
+
+function isTimeoutOrAbort(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return err.name === "TimeoutError" || err.name === "AbortError";
+}
+
+function parseJsonSafe(rawText: string, label: string): unknown {
+  try {
+    return JSON.parse(rawText);
+  } catch {
+    throw new SarvamApiError(
+      502,
+      "UPSTREAM_ERROR",
+      `${label} returned invalid JSON: ${rawText.slice(0, 180)}`,
+    );
+  }
+}
+
+async function sarvamFetchJson(params: {
+  url: string;
+  init: RequestInit;
+  timeoutMs: number;
+  label: string;
+  isByok: boolean;
+}): Promise<unknown> {
+  let res: Response;
+  try {
+    res = await fetch(params.url, {
+      ...params.init,
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+  } catch (err) {
+    if (isTimeoutOrAbort(err)) {
+      throw new SarvamApiError(
+        504,
+        "UPSTREAM_TIMEOUT",
+        `${params.label} timed out after ${Math.round(params.timeoutMs / 1000)}s.`,
+      );
+    }
+    const detail = err instanceof Error ? err.message : "Network error";
+    throw new SarvamApiError(502, "UPSTREAM_ERROR", `${params.label} request failed: ${detail}`);
+  }
+
+  const text = await res.text();
+  if (!res.ok) {
+    const snippet = text.slice(0, 300);
+    if (res.status === 401 || res.status === 403) {
+      throw new SarvamApiError(
+        401,
+        params.isByok ? "INVALID_BYOK_KEY" : "UPSTREAM_AUTH_ERROR",
+        params.isByok
+          ? `${params.label} rejected your BYOK key (HTTP ${res.status}). Check your key and try again.`
+          : `${params.label} rejected server credentials (HTTP ${res.status}).`,
+        { canUseByok: true },
+      );
+    }
+    if (res.status === 429) {
+      const retryAfterSec = parseRetryAfter(res.headers.get("retry-after"));
+      throw new SarvamApiError(
+        429,
+        "UPSTREAM_RATE_LIMITED",
+        `${params.label} rate limit exceeded. Try again shortly or provide your own Sarvam API key.`,
+        { retryAfterSec, canUseByok: !params.isByok },
+      );
+    }
+    const status = res.status >= 500 ? 502 : res.status;
+    throw new SarvamApiError(status, "UPSTREAM_ERROR", `${params.label} HTTP ${res.status}: ${snippet}`);
+  }
+
+  return parseJsonSafe(text, params.label);
+}
+
+export interface ChatMessage {
+  role: "system" | "user" | "assistant";
+  content: string;
+}
+
+export async function sarvamChat(params: {
+  messages: ChatMessage[];
+  temperature?: number;
+  maxTokens?: number;
+  apiKey?: string | null;
+  timeoutMs?: number;
+}): Promise<TimedResult<{ content: string; raw: unknown }>> {
+  const t0 = performance.now();
+  const { key, isByok } = resolveSarvamAuth(params.apiKey);
+
+  const raw = await sarvamFetchJson({
+    url: `${SARVAM_BASE}/v2/chat/completions`,
+    init: {
+      method: "POST",
+      headers: {
+        "api-subscription-key": key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "sarvam-105b-conversations",
+        temperature: params.temperature ?? 0.25,
+        max_tokens: params.maxTokens ?? 400,
+        messages: params.messages,
+      }),
+    },
+    timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.chat,
+    label: "Sarvam 105B",
+    isByok,
+  });
+
+  const choices = (raw as { choices?: Array<{ message?: { content?: unknown } }> })?.choices;
+  const content = String(choices?.[0]?.message?.content ?? "").trim();
+  return { data: { content, raw }, latencyMs: Math.round(performance.now() - t0) };
+}
+
+export type PrismQuestion =
+  | { type: "noul"; instructions: string }
+  | { type: "choice"; instructions: string; criteria: Record<string, string> }
+  | { type: "score"; instructions: string; criteria: string[] };
+
+export interface PrismNoulAnswer {
+  type: "noul";
+  noul: number;
+}
+
+export interface PrismChoiceAnswer {
+  type: "choice";
+  choice: string;
+  confidence: number;
+  probabilities: Record<string, number>;
+}
+
+export interface PrismScoreAnswer {
+  type: "score";
+  score: number;
+  confidence: number;
+  legend: string[];
+  probabilities: Record<string, number> | number[];
+}
+
+export type PrismAnswer = PrismNoulAnswer | PrismChoiceAnswer | PrismScoreAnswer;
+
+export interface PrismUsage {
+  prompt_tokens?: number;
+  output_tokens?: number;
+  total_tokens?: number;
+}
+
+export function prismScoreToPct(
+  answer: PrismAnswer | undefined,
+  criteriaCount?: number,
+): number {
+  if (!answer || answer.type !== "score" || typeof answer.score !== "number") {
+    return 0;
+  }
+  const n = criteriaCount ?? answer.legend?.length ?? 5;
+  if (n <= 1) return answer.score > 0 ? 100 : 0;
+  const scaled = Math.round((answer.score / (n - 1)) * 100);
+  return Math.max(0, Math.min(100, scaled));
+}
+
+export function prismConfidencePct(answer: PrismAnswer | undefined): number {
+  if (!answer || !("confidence" in answer) || typeof answer.confidence !== "number") {
+    return 0;
+  }
+  const clamped = Math.max(0, Math.min(1, answer.confidence));
+  return Math.round(clamped * 100);
+}
+
+export async function sarvamPrism(params: {
+  state: string;
+  questions: Record<string, PrismQuestion>;
+  apiKey?: string | null;
+  timeoutMs?: number;
+}): Promise<TimedResult<{ answers: Record<string, PrismAnswer>; usage?: PrismUsage; raw: unknown }>> {
+  const t0 = performance.now();
+  const { key, isByok } = resolveSarvamAuth(params.apiKey);
+
+  const raw = await sarvamFetchJson({
+    url: `${SARVAM_BASE}/v2/systemone`,
+    init: {
+      method: "POST",
+      headers: {
+        "api-subscription-key": key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "sarvam-prism",
+        state: params.state,
+        questions: params.questions,
+      }),
+    },
+    timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.prism,
+    label: "Sarvam Prism",
+    isByok,
+  });
+
+  const parsed = raw as { answers?: Record<string, PrismAnswer>; usage?: PrismUsage };
+  return {
+    data: {
+      answers: parsed?.answers ?? {},
+      usage: parsed?.usage,
+      raw,
+    },
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
+
+export async function sarvamTts(params: {
+  text: string;
+  language: LanguageMode;
+  apiKey?: string | null;
+  timeoutMs?: number;
+}): Promise<TimedResult<{ audioBase64: string; audioMimeType: "audio/mpeg"; speaker: string }>> {
+  const t0 = performance.now();
+  const { key, isByok } = resolveSarvamAuth(params.apiKey);
+  const preset = LANGUAGE_PRESETS[params.language] ?? LANGUAGE_PRESETS.hinglish;
+
+  const raw = await sarvamFetchJson({
+    url: `${SARVAM_BASE}/text-to-speech`,
+    init: {
+      method: "POST",
+      headers: {
+        "api-subscription-key": key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        model: "bulbul:v4-flash",
+        text: params.text,
+        target_language_code: preset.ttsLanguageCode,
+        speaker: preset.speaker,
+        output_audio_codec: "mp3",
+      }),
+    },
+    timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.tts,
+    label: "Bulbul v4-flash",
+    isByok,
+  });
+
+  const audios = (raw as { audios?: unknown[] })?.audios;
+  const audioBase64 = String(audios?.[0] ?? "");
+  if (!audioBase64) {
+    throw new SarvamApiError(502, "UPSTREAM_ERROR", "Bulbul v4-flash returned no audio payload.");
+  }
+  return {
+    data: {
+      audioBase64,
+      audioMimeType: "audio/mpeg",
+      speaker: preset.speaker,
+    },
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
+
+export async function sarvamStt(params: {
+  audioBlob: Blob;
+  fileName?: string;
+  language?: LanguageMode;
+  apiKey?: string | null;
+  timeoutMs?: number;
+}): Promise<TimedResult<{ transcript: string; languageCode: string }>> {
+  const t0 = performance.now();
+  const { key, isByok } = resolveSarvamAuth(params.apiKey);
+  const preset = LANGUAGE_PRESETS[params.language ?? "hinglish"] ?? LANGUAGE_PRESETS.hinglish;
+  const form = new FormData();
+  form.append("file", params.audioBlob, params.fileName ?? "turn.webm");
+  form.append("model", "saaras:v4");
+  form.append("mode", preset.sttMode);
+
+  const raw = await sarvamFetchJson({
+    url: `${SARVAM_BASE}/speech-to-text`,
+    init: {
+      method: "POST",
+      headers: { "api-subscription-key": key },
+      body: form,
+    },
+    timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.stt,
+    label: "Saaras v4",
+    isByok,
+  });
+
+  const parsed = raw as { transcript?: unknown; language_code?: unknown };
+  return {
+    data: {
+      transcript: String(parsed?.transcript ?? "").trim(),
+      languageCode: String(parsed?.language_code ?? "unknown"),
+    },
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
+
+interface DocAiBlock {
+  text?: unknown;
+  reading_order?: unknown;
+  layout_tag?: unknown;
+}
+
+interface DocAiPage {
+  page_num?: unknown;
+  blocks?: DocAiBlock[];
+}
+
+interface DocAiDocument {
+  pages?: DocAiPage[];
+}
+
+interface DocAiResultsPayload {
+  documents?: DocAiDocument[];
+  pages?: DocAiPage[];
+  markdown?: unknown;
+  text?: unknown;
+}
+
+function toOrderNumber(value: unknown, fallback: number): number {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+/**
+ * Extracts ordered plain text from Sarvam Doc AI `/doc-ai/v1/job/{id}/results`:
+ * `{ documents: [{ pages: [{ page_num, blocks: [{ text, reading_order, layout_tag }] }] }] }`.
+ */
+export function extractDocAiText(rawResults: unknown): {
+  text: string;
+  pageCount: number;
+} {
+  if (!rawResults || typeof rawResults !== "object") {
+    return { text: "", pageCount: 0 };
+  }
+  const payload = rawResults as DocAiResultsPayload;
+
+  const allPages: DocAiPage[] = [];
+  if (Array.isArray(payload.documents)) {
+    for (const doc of payload.documents) {
+      if (Array.isArray(doc?.pages)) {
+        allPages.push(...doc.pages);
+      }
+    }
+  } else if (Array.isArray(payload.pages)) {
+    allPages.push(...payload.pages);
+  }
+
+  if (allPages.length > 0) {
+    const sortedPages = allPages
+      .map((page, idx) => ({ page, order: toOrderNumber(page?.page_num, idx + 1), idx }))
+      .sort((a, b) => a.order - b.order || a.idx - b.idx);
+
+    const pageTexts: string[] = [];
+    for (const { page } of sortedPages) {
+      const blocks = Array.isArray(page?.blocks) ? page.blocks : [];
+      const sortedBlocks = blocks
+        .map((block, idx) => ({
+          block,
+          order: toOrderNumber(block?.reading_order, idx),
+          idx,
+        }))
+        .sort((a, b) => a.order - b.order || a.idx - b.idx);
+
+      const lines = sortedBlocks
+        .map(({ block }) => String(block?.text ?? "").trim())
+        .filter((line) => line.length > 0);
+
+      if (lines.length > 0) {
+        pageTexts.push(lines.join("\n"));
+      }
+    }
+
+    return {
+      text: pageTexts.join("\n\n").trim(),
+      pageCount: allPages.length,
+    };
+  }
+
+  const fallback = String(payload.markdown ?? payload.text ?? "").trim();
+  return { text: fallback, pageCount: fallback ? 1 : 0 };
+}
+
+const DOC_AI_DONE_STATES = new Set(["completed", "succeeded", "done", "partially_completed"]);
+const DOC_AI_FAIL_STATES = new Set(["failed", "error", "rejected", "cancelled"]);
+
+export async function sarvamParseDocument(params: {
+  fileBlob: Blob;
+  fileName: string;
+  languageCode?: string;
+  apiKey?: string | null;
+  maxPolls?: number;
+  pollIntervalMs?: number;
+}): Promise<TimedResult<{ jobId: string; text: string; pageCount: number; rawResults: unknown }>> {
+  const t0 = performance.now();
+  const { key, isByok } = resolveSarvamAuth(params.apiKey);
+  const headers = { "api-subscription-key": key };
+
+  const form = new FormData();
+  form.append("file", params.fileBlob, params.fileName);
+  form.append("language", params.languageCode ?? "en-IN");
+  form.append("output_format", "md");
+
+  const created = (await sarvamFetchJson({
+    url: `${SARVAM_BASE}/doc-ai/v1/job/parse`,
+    init: { method: "POST", headers, body: form },
+    timeoutMs: DEFAULT_TIMEOUTS_MS.docAiCreate,
+    label: "Sarvam Doc AI create",
+    isByok,
+  })) as { job_id?: unknown; id?: unknown; status?: unknown; job_state?: unknown };
+
+  const jobId = String(created?.job_id ?? created?.id ?? "").trim();
+  if (!jobId) {
+    throw new SarvamApiError(502, "DOC_AI_FAILED", "Sarvam Doc AI returned no job_id.");
+  }
+
+  const initialState = String(created?.status ?? created?.job_state ?? "").toLowerCase();
+  if (DOC_AI_FAIL_STATES.has(initialState)) {
+    throw new SarvamApiError(
+      422,
+      "DOC_AI_FAILED",
+      `Sarvam Doc AI job ${jobId} ${initialState} immediately.`,
+    );
+  }
+
+  let completed = DOC_AI_DONE_STATES.has(initialState);
+  let lastState = initialState || "pending";
+  const maxPolls = params.maxPolls ?? 25;
+  const pollIntervalMs = params.pollIntervalMs ?? 800;
+
+  for (let i = 0; !completed && i < maxPolls; i++) {
+    await new Promise((r) => setTimeout(r, pollIntervalMs));
+    const st = (await sarvamFetchJson({
+      url: `${SARVAM_BASE}/doc-ai/v1/job/${jobId}/status`,
+      init: { method: "GET", headers },
+      timeoutMs: DEFAULT_TIMEOUTS_MS.docAiStatus,
+      label: "Sarvam Doc AI status",
+      isByok,
+    })) as { status?: unknown; job_state?: unknown; error?: unknown; message?: unknown };
+
+    lastState = String(st?.status ?? st?.job_state ?? "").toLowerCase();
+    if (DOC_AI_DONE_STATES.has(lastState)) {
+      completed = true;
+      break;
+    }
+    if (DOC_AI_FAIL_STATES.has(lastState)) {
+      const reason = String(st?.error ?? st?.message ?? lastState).slice(0, 200);
+      throw new SarvamApiError(
+        422,
+        "DOC_AI_FAILED",
+        `Sarvam Doc AI job ${jobId} ${lastState}: ${reason}`,
+      );
+    }
+  }
+
+  if (!completed) {
+    throw new SarvamApiError(
+      504,
+      "DOC_AI_TIMEOUT",
+      `Sarvam Doc AI job ${jobId} timed out after ${maxPolls} polls (last state: ${lastState}).`,
+    );
+  }
+
+  const rawResults = await sarvamFetchJson({
+    url: `${SARVAM_BASE}/doc-ai/v1/job/${jobId}/results`,
+    init: { method: "GET", headers },
+    timeoutMs: DEFAULT_TIMEOUTS_MS.docAiResults,
+    label: "Sarvam Doc AI results",
+    isByok,
+  });
+
+  const { text, pageCount } = extractDocAiText(rawResults);
+  return {
+    data: { jobId, text, pageCount, rawResults },
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
