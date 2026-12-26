@@ -1,51 +1,61 @@
-# Parakh (परख) — AI Voice Hiring Screener powered by Sarvam AI
+# Parakh (परख) — Fair Voice Screening for Every Applicant
 
-**Parakh** (*discernment / testing true merit*) is a voice-first, Indian-language AI hiring screener built for the **Sarvam Year-End Hackathon (`Open Initiative`)** and hosted 100% on **Vercel** using **5 Sarvam AI products** together.
+**Live Demo (Vercel · Mumbai `bom1`):** https://parakh-voice.vercel.app  
+**Track:** Sarvam Year-End Hackathon — `Open Initiative` (Solo build · MIT License)
 
-## Why Parakh?
+---
 
-First-round hiring in India is stuck between silent keyword ATS filters and hours of repetitive Hinglish/regional screening calls. Pure LLM voice bots hallucinate eligibility rules and break on code-mixed Indian speech.
+## The Problem
 
-Parakh separates responsibilities cleanly:
-- **Sarvam Document AI (`sarvam-vision`)** parses messy or scanned candidate PDFs.
-- **Sarvam 105B (`sarvam-105b-conversations`)** compiles custom Job Descriptions into editable criteria, extracts resume facts (with today's date injected), conducts natural 2-stage interviews, and pulls verbatim transcript evidence quotes.
-- **Deterministic TypeScript Policy (`policy.ts`)** enforces hiring rules with three-valued fields (`true` / `false` / `unknown`) so missing resume data triggers live voice probing instead of silent rejection.
-- **Saaras v4 (`saaras:v4`, `codemix`) + Bulbul v4 Flash (`bulbul:v4-flash`)** power natural voice calls across **Indian English, Hinglish, Hindi, Tamil, and Kannada**.
-- **Sarvam Prism (`sarvam-prism`)** acts as a fast calibrated System 1 decision engine — gating the Stage 1 → Stage 2 Role-Play / Practical Scenario transition mid-call and producing calibrated confidence scores post-call.
+Most freshers and early-career applicants in India never even get a reply — silently ghosted by keyword ATS filters before anyone hears them speak. At the same time, hiring teams drown in 300+ resumes per role and cannot realistically call everyone.
 
-## Architecture (100% Pure Vercel + 5 Sarvam APIs)
+## What Parakh Does
+
+**Parakh** (*discernment / testing true merit*) gives every applicant a fair, real voice call in their own Indian language (**Hinglish, Indian English, Hindi, Tamil, and Kannada**), hosted **100% on pure Vercel** with zero external backend servers:
+
+- **No silent ATS rejections:** Missing resume details become `? unknown` follow-up questions asked live on the call — never auto-rejects.
+- **Skill over resume polish:** Every call runs in two stages — Stage 1 verifies missing resume facts, then **Sarvam Prism** gates an adaptive Stage 2 **Live Role-Play** or **Practical Scenario**.
+- **Hands-free voice & Browser Campaign Studio:** 1-click live Auto-VAD (with Push-to-Talk & text fallbacks), batch PDF intake with WebCrypto SHA-256 caching, multi-role campaign switcher (`Total · Ready · Screened · Shortlisted · Retry`), candidate self-screen view, and dual CSV exports (`results.csv` + `retry_campaign.csv`).
+- **Auditable recruiter shortlists:** Calibrated **Sarvam Prism** confidence bars + verbatim **Sarvam 105B** transcript quotes + deterministic TypeScript eligibility rules (`true` / `false` / `unknown`).
+
+---
+
+## Powered by 5 Sarvam AI APIs Together
 
 ```mermaid
 flowchart LR
-    UI["Parakh Recruiter Studio (Next.js on Vercel)"] -->|"POST /api/compile-jd"| LLM0["Sarvam 105B (JD -> Criteria + Stage 2)"]
+    UI["Parakh Campaign Studio (Next.js on Vercel bom1)"] -->|"POST /api/compile-jd"| LLM0["Sarvam 105B (JD -> Criteria + Stage 2)"]
     UI -->|"POST /api/parse-resume"| DOC["Sarvam Document AI (/doc-ai/v1/job/parse)"]
-    DOC -->|"Parsed Markdown"| LLM1["Sarvam 105B (Facts JSON)"]
+    DOC -->|"Sorted Blocks"| LLM1["Sarvam 105B (Facts JSON)"]
     LLM1 -->|"SHA-256 Cache"| POL["Deterministic Policy Engine (policy.ts)"]
-    UI -->|"Browser Auto-VAD WAV -> /api/voice-turn"| STT["Saaras v4 (codemix)"]
+    UI -->|"Hands-Free Auto-VAD -> /api/voice-turn"| STT["Saaras v4 (codemix + keyterms)"]
     STT -->|"Transcript"| PRISM["Sarvam Prism (/v2/systemone)"]
-    STT -->|"Transcript + Stage Gate"| LLM2["Sarvam 105B Conversations"]
-    LLM2 -->|"Reply"| TTS["Bulbul v4 Flash (/text-to-speech)"]
-    TTS -->|"Audio + Latency HUD"| UI
+    STT -->|"Transcript + Stage Gate"| LLM2["Sarvam 105B Conversations (KV Cached)"]
+    LLM2 -->|"Reply"| TTS["Bulbul v4 Flash (/text-to-speech MP3)"]
+    TTS -->|"Audio + Pipeline HUD"| UI
     UI -->|"POST /api/scorecard"| SC["Sarvam Prism + 105B Quotes + policy.ts"]
 ```
 
-## Verified Day 1 Smoke Test Latencies (Dec 25, 2026)
-
-| # | Sarvam Product | Endpoint / Model | Verified RTT |
+| # | Sarvam Product | Endpoint / Model | Role in Parakh |
 |---|---|---|---|
-| 1 | **Sarvam 105B** | `POST /v2/chat/completions` (`sarvam-105b-conversations`) | `347 ms` |
-| 2 | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | `150 ms` |
-| 3 | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`) | `1158 ms` |
-| 4 | **Saaras v4 STT** | `POST /speech-to-text` (`saaras:v4`, `mode=codemix`) | `395 ms` |
-| 5 | **Sarvam Document AI** | `POST /doc-ai/v1/job/parse` (end-to-end poll + results) | `1410 ms` |
+| 1 | **Sarvam Document AI** | `POST /doc-ai/v1/job/parse` | Parses messy/scanned candidate PDFs into reading-order blocks |
+| 2 | **Saaras v4 STT** | `POST /speech-to-text` (`saaras:v4`, `codemix`) | Transcribes Indian code-mixed speech with JD `keyterms` |
+| 3 | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | Fast calibrated System 1 engine — Stage 1→2 gate (~88ms `bom1`) + rubric scores |
+| 4 | **Sarvam 105B** | `POST /v2/chat/completions` (`sarvam-105b-conversations`) | JD compiler, facts extraction, KV-cached dialogue (up to 91% cache hits, ~223ms), verbatim quotes |
+| 5 | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`, MP3) | Natural regional & Hinglish voice (`ritu_hi_customer_warm`, `simran_en_customer`, `nila_ta_customer`, `chaitra_kn_conversation`) |
+
+> **Demo Protection & BYOK:** Public demo includes a guarded per-IP rate limit and 8-turn/call cap (`0`-credit pre-cached sample flow). Power users and judges can supply their own Sarvam key via the in-memory **API Key (BYOK)** drawer (`x-sarvam-key`, never saved to `localStorage`) for 14-turn calls.
+
+---
 
 ## Run Locally
 
 ```bash
-cp .env.example .env.local   # add your SARVAM_API_KEY
+cp .env.example .env.local      # add your SARVAM_API_KEY
 npm install
-node scripts/smoke-sarvam.mjs # verifies all 5 Sarvam APIs live
-npm run dev
+npm test                        # 28 deterministic policy, prompt & ratelimit unit tests
+npm run dev                     # http://localhost:3000
+node scripts/smoke-api.mjs http://localhost:3000
 ```
 
-Built solo for `#SarvamYearEndHackathon` (`@SarvamAI` `@SarvamForDevs`).
+Built solo by Utkarsh for `#SarvamYearEndHackathon` (`@SarvamAI` `@SarvamForDevs`).
