@@ -1,0 +1,674 @@
+/**
+ * Pure deterministic hiring policy & normalization layer.
+ * Browser-safe (`import type` only from `./types`) and zero-config testable on Node 24.
+ *
+ * Principle: Models extract facts and calibrated rubric signals; this module owns
+ * phone normalization, string sanitization, honorifics, 3-valued (`true`/`false`/`unknown`)
+ * policy flags, probe generation, short-call guards, and final auditable verdicts.
+ */
+import type {
+  CandidateFacts,
+  CandidateGender,
+  CandidateRecord,
+  CandidateStatus,
+  CompiledJD,
+  Honorific,
+  InterviewStage,
+  PolicyFlag,
+  PrismScorecard,
+  ThreeValued,
+  TranscriptTurn,
+} from "./types";
+
+export const MAX_FIELD = 80;
+export const MAX_PROBE_LINE = 220;
+export const MIN_CANDIDATE_TURNS_FOR_VERDICT = 2;
+
+/**
+ * Flattens a model- or user-supplied value before injecting it into prompts or CSVs.
+ * Normalizes NFC, strips control chars and template braces (`{{` / `}}`), collapses whitespace,
+ * and caps length cleanly.
+ */
+export function sanitizeValue(input: unknown, limit: number = MAX_FIELD): string {
+  if (input === null || input === undefined) return "";
+  let s = String(input).normalize("NFC");
+  let clean = "";
+  for (let i = 0; i < s.length; i++) {
+    const code = s.charCodeAt(i);
+    clean += code >= 32 && code !== 127 ? s[i] : " ";
+  }
+  s = clean.replace(/\{\{/g, "").replace(/\}\}/g, "").replace(/\s+/g, " ").trim();
+  if (limit > 0 && s.length > limit) {
+    s = s.slice(0, Math.max(1, limit - 1)).trimEnd() + "…";
+  }
+  return s;
+}
+
+export interface NormalizedPhoneResult {
+  normalized: string;
+  error: string;
+}
+
+/**
+ * Deterministic Indian mobile number normalizer -> `+91XXXXXXXXXX`.
+ * Handles multiple listed numbers separated by `, ; / |` or newlines, strips
+ * `0091`, `91` (12-digit), or leading `0` (11-digit), and requires starting digit 6-9.
+ */
+export function normalizeIndianPhone(raw: unknown): NormalizedPhoneResult {
+  if (raw === null || raw === undefined) {
+    return { normalized: "", error: "no number on resume" };
+  }
+  const text = String(raw).trim();
+  if (!text) {
+    return { normalized: "", error: "no number on resume" };
+  }
+
+  for (const rawChunk of text.split(/[,;/|\n\r]+/)) {
+    const chunk = rawChunk.trim();
+    // Skip Indian STD landlines formatted like "080-22334455" or "022 22334455"
+    if (/^0[1-9]\d[\s-]+\d{7,8}$/.test(chunk)) {
+      continue;
+    }
+    let digits = chunk.replace(/\D/g, "");
+    if (digits.startsWith("0091") && digits.length >= 14) {
+      digits = digits.slice(4);
+    } else if (digits.startsWith("91") && digits.length === 12) {
+      digits = digits.slice(2);
+    } else if (digits.startsWith("0") && digits.length === 11) {
+      digits = digits.slice(1);
+    }
+    if (digits.length === 10 && /^[6-9]/.test(digits)) {
+      return { normalized: `+91${digits}`, error: "" };
+    }
+  }
+
+  const fallbackMatch = text.match(/(?:(?:\+?91|0)[\s-]?)?([6-9]\d{9})/);
+  if (fallbackMatch?.[1]) {
+    return { normalized: `+91${fallbackMatch[1]}`, error: "" };
+  }
+
+  const allDigits = text.replace(/\D/g, "");
+  return { normalized: "", error: `got ${allDigits.length} digits, need 10` };
+}
+
+/**
+ * Maps tri-state gender to a spoken Indian honorific.
+ * Unknown stays gender-neutral `"ji"` so the caller never guesses sir/ma'am.
+ */
+export function chooseHonorific(
+  gender?: CandidateGender | string | null,
+  override?: CandidateGender | string | null,
+): Honorific {
+  const raw = (override ?? gender ?? "unknown").toString().trim().toLowerCase();
+  if (raw === "male") return "sir";
+  if (raw === "female") return "ma'am";
+  return "ji";
+}
+
+/**
+ * Converts whole experience months into natural spoken words for TTS.
+ * Under 12 months stays in months; 12+ months rounds to nearest half year
+ * ("1 and a half years", never "1.5"). Zero stays "0" so prompts can branch on freshers.
+ */
+export function spokenExperience(months: unknown): string {
+  if (typeof months !== "number" || !Number.isInteger(months) || months < 0) {
+    return "";
+  }
+  if (months === 0) return "0";
+  if (months < 12) {
+    return months === 1 ? "1 month" : `${months} months`;
+  }
+  const halfYears = Math.round(months / 6);
+  const years = Math.floor(halfYears / 2);
+  const hasHalf = halfYears % 2 === 1;
+  if (hasHalf) {
+    return `${years} and a half years`;
+  }
+  return years === 1 ? "1 year" : `${years} years`;
+}
+
+/**
+ * Strict 3-valued normalizer: preserves `"unknown"` whenever a value is missing
+ * or ambiguous instead of silently collapsing to `"false"`.
+ */
+export function normalizeThreeValued(value: unknown): ThreeValued {
+  if (value === true) return "true";
+  if (value === false) return "false";
+  if (typeof value === "string") {
+    const v = value.trim().toLowerCase();
+    if (v === "true" || v === "yes") return "true";
+    if (v === "false" || v === "no") return "false";
+  }
+  return "unknown";
+}
+
+/**
+ * Formats a date in IST (`Asia/Kolkata`) for resume tenure prompt injection.
+ */
+export function formatIstDate(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat("en-IN", {
+    timeZone: "Asia/Kolkata",
+    day: "2-digit",
+    month: "long",
+    year: "numeric",
+  }).format(now);
+}
+
+/**
+ * Computes deterministic 0..100 policy alignment score from 3-valued flags.
+ * Required criteria carry weight 2; optional criteria carry weight 1.
+ * `"true"` = 1.0, `"unknown"` = 0.45 (needs verification, not a failure), `"false"` = 0.0.
+ */
+export function computePolicyMatchPct(flags: PolicyFlag[]): number {
+  if (flags.length === 0) return 50;
+  let earned = 0;
+  let possible = 0;
+  for (const flag of flags) {
+    const weight = flag.required === false ? 1 : 2;
+    possible += weight;
+    if (flag.status === "true") {
+      earned += weight;
+    } else if (flag.status === "unknown") {
+      earned += weight * 0.45;
+    }
+  }
+  if (possible === 0) return 50;
+  return Math.max(0, Math.min(100, Math.round((earned / possible) * 100)));
+}
+
+export interface PolicyEvaluationResult {
+  flags: PolicyFlag[];
+  probeQuestions: string[];
+  initialStatus: CandidateStatus;
+  policyMatchPct: number;
+  paperNotes: string[];
+}
+
+/**
+ * Derives 3-valued policy flags and prioritized voice probe questions from
+ * extracted resume facts against a compiled JD.
+ *
+ * Paper flags never auto-reject a candidate: resumes are snapshots, so unverified
+ * or mismatched paper items become targeted voice probes.
+ */
+export function evaluateCandidatePolicy(params: {
+  compiledJd: CompiledJD;
+  facts: CandidateFacts;
+  phoneNormalized: string;
+  parseOk?: boolean;
+}): PolicyEvaluationResult {
+  const { compiledJd, facts, phoneNormalized, parseOk = true } = params;
+  const paperNotes: string[] = [];
+
+  if (!parseOk) paperNotes.push("unreadable");
+  if (!phoneNormalized) paperNotes.push("no_phone");
+
+  const claims = facts.criterionClaims ?? {};
+  const flags: PolicyFlag[] = compiledJd.criteria.map((criterion) => {
+    const rawClaim = claims[criterion.id];
+    const status = normalizeThreeValued(rawClaim?.status);
+    const evidence = sanitizeValue(
+      rawClaim?.evidence ||
+        (status === "unknown" ? "Not stated on resume — verify on call." : ""),
+      140,
+    );
+    return {
+      criterionId: criterion.id,
+      label: sanitizeValue(criterion.label, 80),
+      status,
+      evidence,
+      required: criterion.required,
+    };
+  });
+
+  const probeQuestions: string[] = [];
+  const seen = new Set<string>();
+  const addProbe = (q: string) => {
+    const clean = sanitizeValue(q, 160);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seen.has(key) || probeQuestions.length >= 4) return;
+    seen.add(key);
+    probeQuestions.push(clean);
+  };
+
+  // 1. Unknown required criteria first (highest value to clarify live)
+  for (const criterion of compiledJd.criteria) {
+    const flag = flags.find((f) => f.criterionId === criterion.id);
+    if (criterion.required && flag?.status === "unknown") {
+      addProbe(criterion.probeHint || `Confirm ${criterion.label} on the call.`);
+    }
+  }
+
+  // 2. Concrete resume verification probe (authenticity check)
+  const probeTopic = sanitizeValue(facts.probeTopic, 80);
+  if (probeTopic) {
+    addProbe(`Walk through how you handled "${probeTopic}" step by step.`);
+  }
+
+  // 3. Paper mismatches on required criteria (verify gently instead of silent ATS rejection)
+  for (const criterion of compiledJd.criteria) {
+    const flag = flags.find((f) => f.criterionId === criterion.id);
+    if (criterion.required && flag?.status === "false") {
+      addProbe(
+        criterion.probeHint ||
+          `Resume looks below bar on ${criterion.label} — verify current status.`,
+      );
+    }
+  }
+
+  // 4. Optional unknown criteria if probe budget remains
+  for (const criterion of compiledJd.criteria) {
+    const flag = flags.find((f) => f.criterionId === criterion.id);
+    if (!criterion.required && flag?.status === "unknown") {
+      addProbe(criterion.probeHint || `Ask about ${criterion.label}.`);
+    }
+  }
+
+  const needsProbe =
+    flags.some((f) => f.required !== false && f.status !== "true") ||
+    probeQuestions.length > 0;
+
+  return {
+    flags,
+    probeQuestions,
+    initialStatus: needsProbe ? "Needs Probe" : "Pending",
+    policyMatchPct: computePolicyMatchPct(flags),
+    paperNotes,
+  };
+}
+
+/**
+ * Counts substantive candidate turns (non-empty text from candidate).
+ */
+export function countCandidateTurns(transcript: TranscriptTurn[]): number {
+  let count = 0;
+  for (const turn of transcript) {
+    if (turn.role === "candidate" && turn.text.trim().length > 0) {
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export function verdictToCandidateStatus(
+  verdict: PrismScorecard["verdict"],
+): CandidateStatus {
+  if (verdict === "SHORTLIST") return "Shortlisted";
+  if (verdict === "REJECT") return "Reject";
+  return "Hold";
+}
+
+export interface DeterministicVerdictInput {
+  flags: PolicyFlag[];
+  updatedFlags?: PolicyFlag[];
+  scores: {
+    roleFit: number;
+    communication: number;
+    appliedRound: number;
+  };
+  transcript: TranscriptTurn[];
+  stage2Enabled: boolean;
+  stageReached: InterviewStage;
+}
+
+export interface DeterministicVerdictOutput {
+  verdict: PrismScorecard["verdict"];
+  policyMatch: number;
+  policyReasons: string[];
+  candidateTurns: number;
+  shortCallGuardTriggered: boolean;
+  candidateStatus: CandidateStatus;
+}
+
+/**
+ * Deterministic final hiring gate combining 3-valued policy flags,
+ * call-completeness guard (<2 candidate turns -> HOLD), and calibrated Prism scores.
+ */
+export function computeDeterministicVerdict(
+  input: DeterministicVerdictInput,
+): DeterministicVerdictOutput {
+  const activeFlags = input.updatedFlags && input.updatedFlags.length > 0
+    ? input.updatedFlags
+    : input.flags;
+  const policyMatch = computePolicyMatchPct(activeFlags);
+  const candidateTurns = countCandidateTurns(input.transcript);
+  const policyReasons: string[] = [];
+
+  // Short-call guard: a call that did not happen is NEVER a rejection or shortlist
+  if (candidateTurns < MIN_CANDIDATE_TURNS_FOR_VERDICT) {
+    policyReasons.push(
+      `Short-call guard: only ${candidateTurns} substantive candidate turn${candidateTurns === 1 ? "" : "s"} recorded (minimum ${MIN_CANDIDATE_TURNS_FOR_VERDICT} required for a final decision).`,
+    );
+    return {
+      verdict: "HOLD",
+      policyMatch,
+      policyReasons,
+      candidateTurns,
+      shortCallGuardTriggered: true,
+      candidateStatus: "Hold",
+    };
+  }
+
+  const failedRequired = activeFlags.filter(
+    (f) => f.required !== false && f.status === "false",
+  );
+  const unknownRequired = activeFlags.filter(
+    (f) => f.required !== false && f.status === "unknown",
+  );
+  const passedRequired = activeFlags.filter(
+    (f) => f.required !== false && f.status === "true",
+  );
+
+  const stage2Completed = !input.stage2Enabled || input.stageReached === 2;
+  const composite =
+    input.stage2Enabled && input.stageReached === 2
+      ? Math.round(
+          input.scores.roleFit * 0.4 +
+            input.scores.communication * 0.25 +
+            input.scores.appliedRound * 0.35,
+        )
+      : Math.round(input.scores.roleFit * 0.55 + input.scores.communication * 0.45);
+
+  if (failedRequired.length > 0) {
+    policyReasons.push(
+      `Failed required criteria: ${failedRequired.map((f) => f.label).join(", ")}.`,
+    );
+  }
+  if (unknownRequired.length > 0) {
+    policyReasons.push(
+      `Unverified required criteria remain unknown: ${unknownRequired.map((f) => f.label).join(", ")}.`,
+    );
+  }
+  if (passedRequired.length > 0 && failedRequired.length === 0) {
+    policyReasons.push(
+      `Verified ${passedRequired.length} required ${passedRequired.length === 1 ? "criterion" : "criteria"} (${policyMatch}% policy alignment).`,
+    );
+  }
+  if (input.stage2Enabled && !stage2Completed) {
+    policyReasons.push("Stage 2 applied round was not reached before the call ended.");
+  }
+
+  // Deterministic REJECT branch
+  if (
+    failedRequired.length > 0 ||
+    composite < 45 ||
+    input.scores.roleFit < 35 ||
+    input.scores.communication < 35
+  ) {
+    if (failedRequired.length === 0) {
+      policyReasons.push(
+        `Calibrated Prism score below threshold (composite ${composite}%, role fit ${input.scores.roleFit}%, communication ${input.scores.communication}%).`,
+      );
+    }
+    return {
+      verdict: "REJECT",
+      policyMatch,
+      policyReasons,
+      candidateTurns,
+      shortCallGuardTriggered: false,
+      candidateStatus: "Reject",
+    };
+  }
+
+  // Deterministic SHORTLIST branch
+  if (
+    failedRequired.length === 0 &&
+    unknownRequired.length === 0 &&
+    stage2Completed &&
+    composite >= 70 &&
+    input.scores.roleFit >= 65 &&
+    input.scores.communication >= 60 &&
+    (!input.stage2Enabled || input.scores.appliedRound >= 60) &&
+    policyMatch >= 70
+  ) {
+    policyReasons.push(
+      `Strong Prism rubric performance (composite ${composite}%, applied round ${input.scores.appliedRound}%).`,
+    );
+    return {
+      verdict: "SHORTLIST",
+      policyMatch,
+      policyReasons,
+      candidateTurns,
+      shortCallGuardTriggered: false,
+      candidateStatus: "Shortlisted",
+    };
+  }
+
+  // Otherwise HOLD for recruiter review
+  if (unknownRequired.length === 0 && stage2Completed) {
+    policyReasons.push(
+      `Borderline Prism score (composite ${composite}%) — held for human recruiter review.`,
+    );
+  }
+  return {
+    verdict: "HOLD",
+    policyMatch,
+    policyReasons,
+    candidateTurns,
+    shortCallGuardTriggered: false,
+    candidateStatus: "Hold",
+  };
+}
+
+// --- Campaign Retry Policy, Pre-Campaign Validator & Dual Row Builders ---
+
+export const RETRY_OUTCOMES = new Set([
+  "busy_callback",
+  "unavailable_now",
+  "voicemail",
+  "hung_up",
+  "no_usable_data",
+]);
+
+export const FINAL_OUTCOMES = new Set([
+  "completed",
+  "knockout_fail",
+  "wrong_person",
+  "not_interested",
+  "do_not_call",
+]);
+
+export interface RetryDecisionInput {
+  callOutcome?: string | null;
+  disposition?: string | null;
+  status?: CandidateStatus;
+  shortCallGuardTriggered?: boolean;
+}
+
+export interface RetryDecision {
+  retry: boolean;
+  reason: string;
+}
+
+/**
+ * Deterministic retry policy ported clean-room:
+ * A call that did not happen or was cut short (<2 turns) is NEVER a rejection —
+ * unknown outcomes default to retry rather than silently dropping a candidate.
+ */
+export function decideRetry(input: RetryDecisionInput): RetryDecision {
+  if (input.shortCallGuardTriggered) {
+    return { retry: true, reason: "short_call_guard" };
+  }
+
+  const outcome = String(input.callOutcome ?? "").trim().toLowerCase();
+  if (outcome) {
+    if (FINAL_OUTCOMES.has(outcome)) {
+      return { retry: false, reason: "" };
+    }
+    if (RETRY_OUTCOMES.has(outcome)) {
+      return { retry: true, reason: outcome };
+    }
+    return { retry: true, reason: `unknown_outcome:${outcome}` };
+  }
+
+  if (input.status === "Shortlisted" || input.status === "Reject") {
+    return { retry: false, reason: "" };
+  }
+  if (input.status === "Hold") {
+    return { retry: true, reason: "hold_review" };
+  }
+  if (input.status === "Pending" || input.status === "Needs Probe") {
+    return { retry: true, reason: "not_yet_screened" };
+  }
+
+  const disposition = String(input.disposition ?? "").trim().toLowerCase() || "none";
+  return { retry: true, reason: `no_rubric:${disposition}` };
+}
+
+export interface CampaignValidationSummary {
+  valid: boolean;
+  totalRows: number;
+  dialableRows: number;
+  missingPhoneIds: string[];
+  invalidPhoneIds: string[];
+  duplicatePhoneIds: string[];
+  duplicateResumeIds: string[];
+  unknownRequiredCount: number;
+  problems: string[];
+  warnings: string[];
+}
+
+const E164_PHONE_RE = /^\+\d{8,15}$/;
+
+/**
+ * Pure pre-campaign hygiene validator checking phone format, duplicate numbers,
+ * duplicate resume hashes, and unverified required criteria coverage.
+ */
+export function validateCampaignCandidates(
+  candidates: CandidateRecord[],
+): CampaignValidationSummary {
+  const seenPhones = new Map<string, string>();
+  const seenHashes = new Map<string, string>();
+  const missingPhoneIds: string[] = [];
+  const invalidPhoneIds: string[] = [];
+  const duplicatePhoneIds: string[] = [];
+  const duplicateResumeIds: string[] = [];
+  const problems: string[] = [];
+  const warnings: string[] = [];
+
+  let dialableRows = 0;
+  let unknownRequiredCount = 0;
+
+  for (const c of candidates) {
+    const phone = (c.phone ?? "").trim();
+    if (!phone) {
+      missingPhoneIds.push(c.id);
+      warnings.push(`${c.name}: missing phone number`);
+    } else if (!E164_PHONE_RE.test(phone)) {
+      invalidPhoneIds.push(c.id);
+      problems.push(`${c.name}: '${phone}' is not E.164 (+ followed by 8-15 digits)`);
+    } else if (seenPhones.has(phone)) {
+      duplicatePhoneIds.push(c.id);
+      problems.push(`${c.name}: duplicate phone number (${phone})`);
+    } else {
+      seenPhones.set(phone, c.id);
+      dialableRows += 1;
+    }
+
+    const hash = (c.resumeHash ?? "").trim();
+    if (hash) {
+      if (seenHashes.has(hash)) {
+        duplicateResumeIds.push(c.id);
+        warnings.push(`${c.name}: duplicate resume content hash`);
+      } else {
+        seenHashes.set(hash, c.id);
+      }
+    }
+
+    if (c.flags.some((f) => f.required !== false && f.status === "unknown")) {
+      unknownRequiredCount += 1;
+    }
+  }
+
+  return {
+    valid: problems.length === 0,
+    totalRows: candidates.length,
+    dialableRows,
+    missingPhoneIds,
+    invalidPhoneIds,
+    duplicatePhoneIds,
+    duplicateResumeIds,
+    unknownRequiredCount,
+    problems,
+    warnings,
+  };
+}
+
+const CSV_FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+
+/**
+ * OWASP formula-safe CSV cell encoder (neutralizes spreadsheet injection `= + - @`).
+ */
+export function escapeFormulaSafeCsvCell(value: unknown): string {
+  const raw = value === null || value === undefined ? "" : String(value);
+  const flat = raw.replace(/\r?\n/g, " ").trim();
+  const safe = CSV_FORMULA_PREFIX_RE.test(flat) ? `'${flat}` : flat;
+  if (/[",\n\r]/.test(safe)) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
+}
+
+export interface DualCampaignRowPair {
+  /** Machine-safe calling context (only fields the voice agent should see). */
+  campaignRow: Record<string, string>;
+  /** Full human recruiter roster row (includes paper notes, scores, quotes). */
+  rosterRow: Record<string, string>;
+}
+
+/**
+ * Splits a CandidateRecord into a strict machine campaign row and a human roster row.
+ */
+export function buildDualCampaignRows(
+  candidate: CandidateRecord,
+  compiledJd: CompiledJD,
+): DualCampaignRowPair {
+  const honorific = chooseHonorific(candidate.facts?.gender, candidate.facts?.honorific === "sir"
+    ? "male"
+    : candidate.facts?.honorific === "ma'am"
+      ? "female"
+      : undefined);
+
+  const paperFlags = candidate.flags
+    .filter((f) => f.status !== "true")
+    .map((f) => `${f.criterionId}:${f.status}`)
+    .join(";");
+
+  const campaignRow: Record<string, string> = {
+    phone_number: candidate.phone ?? "",
+    candidate_name: sanitizeValue(candidate.name, 80),
+    candidate_name_spoken: sanitizeValue(candidate.facts?.spokenName, 40),
+    honorific,
+    role_title: sanitizeValue(compiledJd.roleTitle, 80),
+    resume_city: sanitizeValue(candidate.facts?.location, 60),
+    resume_experience: spokenExperience(candidate.facts?.totalExperienceMonths),
+    resume_current_role: sanitizeValue(candidate.facts?.currentOrLastRole, 80),
+    probe_topic: sanitizeValue(candidate.facts?.probeTopic, 60),
+    probe_line: sanitizeValue(candidate.facts?.probeLine, MAX_PROBE_LINE),
+    paper_flags: paperFlags,
+    resume_file: sanitizeValue(candidate.fileName, 120),
+  };
+
+  const rosterRow: Record<string, string> = {
+    ...campaignRow,
+    status: candidate.status,
+    verdict: candidate.scorecard?.verdict ?? "UNSCREENED",
+    role_fit_pct: candidate.scorecard ? String(Math.round(candidate.scorecard.scores.roleFit)) : "",
+    communication_pct: candidate.scorecard
+      ? String(Math.round(candidate.scorecard.scores.communication))
+      : "",
+    applied_round_pct: candidate.scorecard
+      ? String(Math.round(candidate.scorecard.scores.appliedRound))
+      : "",
+    policy_match_pct: candidate.scorecard
+      ? String(Math.round(candidate.scorecard.scores.policyMatch))
+      : String(computePolicyMatchPct(candidate.flags)),
+    email: sanitizeValue(candidate.facts?.email, 120),
+    extraction_notes: sanitizeValue(candidate.facts?.extractionNotes, 200),
+    policy_reasons: (candidate.scorecard?.policyReasons ?? []).join(" | "),
+    verbatim_quotes: (candidate.scorecard?.quotes ?? []).join(" | "),
+  };
+
+  return { campaignRow, rosterRow };
+}

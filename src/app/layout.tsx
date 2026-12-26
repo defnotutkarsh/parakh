@@ -24,7 +24,7 @@ const jetbrainsMono = JetBrains_Mono({
 export const metadata: Metadata = {
   title: "Parakh (परख) — Voice Hiring Screener",
   description:
-    "Voice-first hiring discernment for Bharat. Custom JD policy compilation, Document AI resume extraction, live Hinglish and regional voice screening, and structured scorecards powered by Sarvam AI.",
+    "Voice-first hiring discernment for Bharat. Custom JD policy compilation, Document AI resume extraction, live Hindi and regional voice screening, and structured scorecards powered by Sarvam AI.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

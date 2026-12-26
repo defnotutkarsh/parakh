@@ -146,6 +146,41 @@ function parseJsonSafe(rawText: string, label: string): unknown {
   }
 }
 
+/**
+ * Extracts a JSON object from an LLM completion string, stripping optional
+ * markdown code fences and surrounding commentary safely.
+ */
+export function extractJsonFromLlm<T = Record<string, unknown>>(
+  rawText: string,
+  label = "Sarvam 105B JSON",
+): T {
+  const cleaned = rawText
+    .trim()
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+
+  try {
+    return JSON.parse(cleaned) as T;
+  } catch {
+    const start = cleaned.indexOf("{");
+    const end = cleaned.lastIndexOf("}");
+    if (start >= 0 && end > start) {
+      const slice = cleaned.slice(start, end + 1);
+      try {
+        return JSON.parse(slice) as T;
+      } catch {
+        // fall through to structured error
+      }
+    }
+    throw new SarvamApiError(
+      502,
+      "UPSTREAM_ERROR",
+      `${label} returned non-JSON output: ${cleaned.slice(0, 180)}`,
+    );
+  }
+}
+
 async function sarvamFetchJson(params: {
   url: string;
   init: RequestInit;
@@ -205,13 +240,19 @@ export interface ChatMessage {
   content: string;
 }
 
+export interface ChatUsage {
+  promptTokens?: number;
+  completionTokens?: number;
+  cachedTokens?: number;
+}
+
 export async function sarvamChat(params: {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
   apiKey?: string | null;
   timeoutMs?: number;
-}): Promise<TimedResult<{ content: string; raw: unknown }>> {
+}): Promise<TimedResult<{ content: string; usage?: ChatUsage; raw: unknown }>> {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
 
@@ -235,9 +276,30 @@ export async function sarvamChat(params: {
     isByok,
   });
 
-  const choices = (raw as { choices?: Array<{ message?: { content?: unknown } }> })?.choices;
-  const content = String(choices?.[0]?.message?.content ?? "").trim();
-  return { data: { content, raw }, latencyMs: Math.round(performance.now() - t0) };
+  const parsed = raw as {
+    choices?: Array<{ message?: { content?: unknown } }>;
+    usage?: {
+      prompt_tokens?: unknown;
+      completion_tokens?: unknown;
+      cached_tokens?: unknown;
+      prompt_tokens_details?: { cached_tokens?: unknown };
+    };
+  };
+  const content = String(parsed?.choices?.[0]?.message?.content ?? "").trim();
+  const rawUsage = parsed?.usage;
+  const promptTokens =
+    typeof rawUsage?.prompt_tokens === "number" ? rawUsage.prompt_tokens : undefined;
+  const completionTokens =
+    typeof rawUsage?.completion_tokens === "number" ? rawUsage.completion_tokens : undefined;
+  const rawCached =
+    rawUsage?.prompt_tokens_details?.cached_tokens ?? rawUsage?.cached_tokens;
+  const cachedTokens = typeof rawCached === "number" ? rawCached : undefined;
+  const usage: ChatUsage | undefined =
+    promptTokens !== undefined || completionTokens !== undefined || cachedTokens !== undefined
+      ? { promptTokens, completionTokens, cachedTokens }
+      : undefined;
+
+  return { data: { content, usage, raw }, latencyMs: Math.round(performance.now() - t0) };
 }
 
 export type PrismQuestion =
@@ -286,12 +348,48 @@ export function prismScoreToPct(
   return Math.max(0, Math.min(100, scaled));
 }
 
-export function prismConfidencePct(answer: PrismAnswer | undefined): number {
+export function prismConfidenceFloat(answer: PrismAnswer | undefined): number {
   if (!answer || !("confidence" in answer) || typeof answer.confidence !== "number") {
     return 0;
   }
   const clamped = Math.max(0, Math.min(1, answer.confidence));
-  return Math.round(clamped * 100);
+  return Math.round(clamped * 1000) / 1000;
+}
+
+export function prismConfidencePct(answer: PrismAnswer | undefined): number {
+  return Math.round(prismConfidenceFloat(answer) * 100);
+}
+
+/**
+ * Extracts normalized 0..1 score-bin probabilities in legend order for 5-bin SVG bars.
+ */
+export function prismProbabilitiesArray(
+  answer: PrismAnswer | undefined,
+  criteriaCount = 5,
+): number[] {
+  if (!answer || answer.type !== "score") {
+    return Array.from({ length: criteriaCount }, () => 0);
+  }
+  const probs = answer.probabilities;
+  if (Array.isArray(probs)) {
+    return probs.map((v) =>
+      typeof v === "number" && Number.isFinite(v)
+        ? Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000
+        : 0,
+    );
+  }
+  if (probs && typeof probs === "object") {
+    const keys = Array.isArray(answer.legend) && answer.legend.length > 0
+      ? answer.legend
+      : Object.keys(probs);
+    return keys.map((k) => {
+      const v = (probs as Record<string, unknown>)[k];
+      return typeof v === "number" && Number.isFinite(v)
+        ? Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000
+        : 0;
+    });
+  }
+  return Array.from({ length: criteriaCount }, () => 0);
 }
 
 export async function sarvamPrism(params: {
@@ -336,12 +434,18 @@ export async function sarvamPrism(params: {
 export async function sarvamTts(params: {
   text: string;
   language: LanguageMode;
+  speaker?: string;
+  pace?: number;
+  temperature?: number;
   apiKey?: string | null;
   timeoutMs?: number;
 }): Promise<TimedResult<{ audioBase64: string; audioMimeType: "audio/mpeg"; speaker: string }>> {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
   const preset = LANGUAGE_PRESETS[params.language] ?? LANGUAGE_PRESETS.hinglish;
+  const speaker = params.speaker ?? preset.speaker;
+  const pace = params.pace ?? preset.pace ?? 1.03;
+  const temperature = params.temperature ?? preset.temperature ?? 0.65;
 
   const raw = await sarvamFetchJson({
     url: `${SARVAM_BASE}/text-to-speech`,
@@ -355,7 +459,9 @@ export async function sarvamTts(params: {
         model: "bulbul:v4-flash",
         text: params.text,
         target_language_code: preset.ttsLanguageCode,
-        speaker: preset.speaker,
+        speaker,
+        pace,
+        temperature,
         output_audio_codec: "mp3",
       }),
     },
@@ -373,7 +479,7 @@ export async function sarvamTts(params: {
     data: {
       audioBase64,
       audioMimeType: "audio/mpeg",
-      speaker: preset.speaker,
+      speaker,
     },
     latencyMs: Math.round(performance.now() - t0),
   };
@@ -383,6 +489,7 @@ export async function sarvamStt(params: {
   audioBlob: Blob;
   fileName?: string;
   language?: LanguageMode;
+  keyterms?: string[];
   apiKey?: string | null;
   timeoutMs?: number;
 }): Promise<TimedResult<{ transcript: string; languageCode: string }>> {
@@ -393,6 +500,20 @@ export async function sarvamStt(params: {
   form.append("file", params.audioBlob, params.fileName ?? "turn.webm");
   form.append("model", "saaras:v4");
   form.append("mode", preset.sttMode);
+  form.append("language_code", preset.ttsLanguageCode);
+
+  if (Array.isArray(params.keyterms) && params.keyterms.length > 0) {
+    const cleanedKeyterms = Array.from(
+      new Set(
+        params.keyterms
+          .map((t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 64))
+          .filter((t) => t.length > 0),
+      ),
+    ).slice(0, 50);
+    if (cleanedKeyterms.length > 0) {
+      form.append("keyterms", JSON.stringify(cleanedKeyterms));
+    }
+  }
 
   const raw = await sarvamFetchJson({
     url: `${SARVAM_BASE}/speech-to-text`,

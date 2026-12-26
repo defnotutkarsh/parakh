@@ -3,6 +3,7 @@ export type LanguageMode = "hinglish" | "en-IN" | "hi-IN" | "ta-IN" | "kn-IN";
 export const BYOK_HEADER = "x-sarvam-key";
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB (under Vercel 4.5 MB limit)
 export const DEMO_MAX_TURNS = 8;
+export const BYOK_MAX_TURNS = 14;
 
 export interface LanguagePreset {
   id: LanguageMode;
@@ -11,6 +12,8 @@ export interface LanguagePreset {
   ttsLanguageCode: "en-IN" | "hi-IN" | "ta-IN" | "kn-IN";
   sttMode: "codemix" | "transcribe";
   speaker: string;
+  pace?: number;
+  temperature?: number;
   promptHint: string;
 }
 
@@ -21,7 +24,9 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     shortLabel: "Hinglish",
     ttsLanguageCode: "hi-IN",
     sttMode: "codemix",
-    speaker: "kavya_hi_conversational",
+    speaker: "ritu_hi_customer_warm",
+    pace: 1.03,
+    temperature: 0.65,
     promptHint:
       "Speak natural urban Hinglish. Write all Hindi words in Devanagari script and all English words in Latin script so Bulbul speech synthesis pronounces both natively.",
   },
@@ -32,6 +37,8 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     ttsLanguageCode: "en-IN",
     sttMode: "codemix",
     speaker: "simran_en_customer",
+    pace: 1.03,
+    temperature: 0.65,
     promptHint: "Speak crisp, warm Indian English suitable for a professional phone screen.",
   },
   "hi-IN": {
@@ -40,7 +47,9 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     shortLabel: "HI",
     ttsLanguageCode: "hi-IN",
     sttMode: "codemix",
-    speaker: "kavya_hi_conversational",
+    speaker: "ritu_hi_customer_warm",
+    pace: 1.03,
+    temperature: 0.65,
     promptHint:
       "Speak polite, natural conversational Hindi with common workplace English terms where natural. Write all Hindi words in Devanagari script and English workplace words in Latin script so Bulbul speech synthesis pronounces both natively.",
   },
@@ -50,7 +59,9 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     shortLabel: "TA",
     ttsLanguageCode: "ta-IN",
     sttMode: "codemix",
-    speaker: "kavya_hi_conversational",
+    speaker: "nila_ta_customer",
+    pace: 1.03,
+    temperature: 0.65,
     promptHint:
       "Speak natural, polite conversational Tamil in Tamil script with standard workplace English terms in Latin script.",
   },
@@ -60,7 +71,9 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     shortLabel: "KN",
     ttsLanguageCode: "kn-IN",
     sttMode: "codemix",
-    speaker: "kavya_hi_conversational",
+    speaker: "chaitra_kn_conversation",
+    pace: 1.03,
+    temperature: 0.65,
     promptHint:
       "Speak natural, polite conversational Kannada in Kannada script with standard workplace English terms in Latin script.",
   },
@@ -71,6 +84,10 @@ export type ThreeValued = "true" | "false" | "unknown";
 export type Stage2Type = "roleplay" | "scenario";
 
 export type InterviewStage = 1 | 2;
+
+export type CandidateGender = "male" | "female" | "unknown";
+
+export type Honorific = "sir" | "ma'am" | "ji";
 
 export interface CompiledCriterion {
   id: string;
@@ -105,6 +122,8 @@ export interface LatencyBreakdown {
   bulbulMs?: number;
   docAiMs?: number;
   totalMs?: number;
+  cachedTokens?: number;
+  promptTokens?: number;
 }
 
 export interface PrismScorecard {
@@ -119,6 +138,11 @@ export interface PrismScorecard {
     roleFit: number;
     communication: number;
     appliedRound: number;
+  };
+  probabilities?: {
+    roleFit: number[];
+    communication: number[];
+    appliedRound: number[];
   };
   quotes: string[];
   policyReasons: string[];
@@ -154,6 +178,14 @@ export interface CandidateFacts {
   noticePeriodDays: number | null;
   highlights: string[];
   criterionClaims: Record<string, CandidateCriterionClaim>;
+  gender?: CandidateGender;
+  genderBasis?: "stated" | "name" | "unknown";
+  honorific?: Honorific;
+  spokenName?: string | null;
+  highestQualification?: string | null;
+  probeTopic?: string | null;
+  probeLine?: string | null;
+  extractionNotes?: string | null;
 }
 
 export interface CandidateRecord {
@@ -212,6 +244,7 @@ export interface HealthResponse {
   limits: {
     maxUploadBytes: number;
     demoMaxTurns: number;
+    byokMaxTurns?: number;
   };
   models: {
     docAi: string;
@@ -265,6 +298,11 @@ export interface PrismGateSnapshot {
   offTopicScore: number;
   answerClarityPct: number;
   confidence: number;
+  resumeContradiction?: boolean;
+  resumeContradictionScore?: number;
+  promptInjection?: boolean;
+  promptInjectionScore?: number;
+  routeProbabilities?: Record<string, number>;
 }
 
 export type VoiceTurnCandidateContext = Pick<
@@ -286,6 +324,12 @@ export interface VoiceTurnSessionState {
 export interface VoiceTurnStartRequest {
   mode: "start";
   state: VoiceTurnSessionState;
+}
+
+export interface VoiceTurnTextRequest {
+  mode: "turn";
+  state: VoiceTurnSessionState;
+  candidateText: string;
 }
 
 export interface VoiceTurnResponse {

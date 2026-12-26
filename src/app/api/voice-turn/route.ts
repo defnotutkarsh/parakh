@@ -1,0 +1,652 @@
+import {
+  chooseHonorific,
+  sanitizeValue,
+  spokenExperience,
+} from "@/lib/policy";
+import {
+  buildClosingLine,
+  buildEmptyAudioRetryLine,
+  buildOpeningLine,
+  buildPrismStageGateQuestions,
+  buildPrismStageGateState,
+  buildStage1SystemPrompt,
+  buildStage1TurnDirective,
+  buildStage2IsolatedSystemPrompt,
+  sanitizeSpokenReply,
+} from "@/lib/prompts";
+import {
+  checkRequestRateLimit,
+  checkSessionTurnCap,
+  getMaxTurnsForSession,
+} from "@/lib/ratelimit";
+import {
+  createErrorResponse,
+  getByokHeader,
+  handleRouteError,
+  prismConfidenceFloat,
+  prismScoreToPct,
+  resolveSarvamAuth,
+  sarvamChat,
+  sarvamPrism,
+  sarvamStt,
+  sarvamTts,
+  type ChatMessage,
+  type PrismAnswer,
+} from "@/lib/sarvam";
+import {
+  LANGUAGE_PRESETS,
+  MAX_UPLOAD_BYTES,
+  type InterviewStage,
+  type LanguageMode,
+  type LatencyBreakdown,
+  type PrismGateSnapshot,
+  type PrismStageRoute,
+  type Stage2Type,
+  type TranscriptTurn,
+  type VoiceTurnMode,
+  type VoiceTurnResponse,
+  type VoiceTurnSessionState,
+} from "@/lib/types";
+
+export const maxDuration = 60;
+
+const MIN_AUDIO_BYTES = 200;
+
+function parseLanguage(raw: unknown): LanguageMode {
+  if (typeof raw === "string" && raw in LANGUAGE_PRESETS) {
+    return raw as LanguageMode;
+  }
+  return "hinglish";
+}
+
+function parseStageRoute(raw: unknown): PrismStageRoute {
+  if (raw === "start_stage2" || raw === "wrap_up" || raw === "probe_more") {
+    return raw;
+  }
+  return "probe_more";
+}
+
+function getNoulScore(answer: PrismAnswer | undefined): number {
+  if (!answer || answer.type !== "noul" || typeof answer.noul !== "number") {
+    return 0;
+  }
+  return Math.round(Math.max(0, Math.min(1, answer.noul)) * 1000) / 1000;
+}
+
+function validateSessionState(raw: unknown): VoiceTurnSessionState | null {
+  if (!raw || typeof raw !== "object") return null;
+  const s = raw as Partial<VoiceTurnSessionState>;
+  if (!s.compiledJd?.roleTitle || !Array.isArray(s.compiledJd.criteria)) return null;
+  if (!s.candidate || typeof s.candidate.name !== "string") return null;
+  return {
+    compiledJd: s.compiledJd,
+    candidate: {
+      id: String(s.candidate.id || "candidate"),
+      name: s.candidate.name,
+      flags: Array.isArray(s.candidate.flags) ? s.candidate.flags : [],
+      probeQuestions: Array.isArray(s.candidate.probeQuestions)
+        ? s.candidate.probeQuestions
+        : [],
+      facts: s.candidate.facts,
+    },
+    language: parseLanguage(s.language),
+    stage: s.stage === 2 ? 2 : 1,
+    stage2Enabled:
+      typeof s.stage2Enabled === "boolean"
+        ? s.stage2Enabled
+        : s.compiledJd.stage2Enabled,
+    stage2Type:
+      s.stage2Type === "scenario" || s.stage2Type === "roleplay"
+        ? s.stage2Type
+        : s.compiledJd.stage2Type,
+    turnCount:
+      typeof s.turnCount === "number" && Number.isFinite(s.turnCount) && s.turnCount >= 0
+        ? Math.floor(s.turnCount)
+        : 0,
+    transcript: Array.isArray(s.transcript) ? s.transcript : [],
+  };
+}
+
+interface ParsedVoiceRequest {
+  mode: VoiceTurnMode;
+  state: VoiceTurnSessionState;
+  audioBlob?: Blob;
+  audioFileName?: string;
+  candidateText?: string;
+}
+
+async function parseVoiceTurnRequest(request: Request): Promise<ParsedVoiceRequest | Response> {
+  const contentLengthHeader = request.headers.get("content-length");
+  if (contentLengthHeader) {
+    const len = Number(contentLengthHeader);
+    if (Number.isFinite(len) && len > MAX_UPLOAD_BYTES + 512 * 1024) {
+      return createErrorResponse(
+        413,
+        "PAYLOAD_TOO_LARGE",
+        "Voice turn payload exceeds the 4 MB limit. Keep each spoken turn under 25 seconds.",
+      );
+    }
+  }
+
+  const contentType = (request.headers.get("content-type") || "").toLowerCase();
+
+  if (contentType.includes("multipart/form-data")) {
+    let formData: FormData;
+    try {
+      formData = await request.formData();
+    } catch {
+      return createErrorResponse(400, "BAD_REQUEST", "Invalid multipart/form-data payload.");
+    }
+
+    const modeRaw = String(formData.get("mode") ?? "turn").trim().toLowerCase();
+    const mode: VoiceTurnMode = modeRaw === "start" ? "start" : "turn";
+
+    const stateRaw = formData.get("state");
+    if (typeof stateRaw !== "string" || !stateRaw.trim()) {
+      return createErrorResponse(400, "BAD_REQUEST", "Missing 'state' JSON in form data.");
+    }
+    let parsedState: unknown;
+    try {
+      parsedState = JSON.parse(stateRaw);
+    } catch {
+      return createErrorResponse(400, "BAD_REQUEST", "'state' must be valid JSON.");
+    }
+    const state = validateSessionState(parsedState);
+    if (!state) {
+      return createErrorResponse(
+        400,
+        "BAD_REQUEST",
+        "'state' must include compiledJd and candidate context.",
+      );
+    }
+
+    const audioEntry = formData.get("audio");
+    let audioBlob: Blob | undefined;
+    let audioFileName: string | undefined;
+    if (audioEntry instanceof Blob) {
+      if (audioEntry.size > MAX_UPLOAD_BYTES) {
+        return createErrorResponse(
+          413,
+          "PAYLOAD_TOO_LARGE",
+          `Audio clip is ${(audioEntry.size / (1024 * 1024)).toFixed(1)} MB; maximum allowed is 4 MB.`,
+        );
+      }
+      audioBlob = audioEntry;
+      audioFileName = audioEntry instanceof File && audioEntry.name ? audioEntry.name : "turn.webm";
+    }
+
+    const textEntry = formData.get("candidateText");
+    const candidateText = typeof textEntry === "string" ? textEntry.trim() : undefined;
+
+    return { mode, state, audioBlob, audioFileName, candidateText };
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = (await request.json()) as Record<string, unknown>;
+  } catch {
+    return createErrorResponse(
+      400,
+      "BAD_REQUEST",
+      "Request must be JSON ({ mode, state }) or multipart/form-data.",
+    );
+  }
+
+  const mode: VoiceTurnMode = body.mode === "start" ? "start" : "turn";
+  const state = validateSessionState(body.state);
+  if (!state) {
+    return createErrorResponse(
+      400,
+      "BAD_REQUEST",
+      "'state' must include compiledJd and candidate context.",
+    );
+  }
+
+  const candidateText =
+    typeof body.candidateText === "string" ? body.candidateText.trim() : undefined;
+
+  return { mode, state, candidateText };
+}
+
+function buildConversationMessages(
+  turns: TranscriptTurn[],
+  filterStage?: InterviewStage,
+): ChatMessage[] {
+  const filtered = filterStage ? turns.filter((t) => t.stage === filterStage) : turns;
+  const messages: ChatMessage[] = [];
+  for (const turn of filtered) {
+    const text = turn.text.trim();
+    if (!text) continue;
+    const role: "assistant" | "user" =
+      turn.role === "interviewer" ? "assistant" : "user";
+    const prev = messages[messages.length - 1];
+    if (prev && prev.role === role) {
+      prev.content = `${prev.content}\n${text}`;
+    } else {
+      messages.push({ role, content: text });
+    }
+  }
+  return messages;
+}
+
+export async function POST(request: Request) {
+  const t0 = performance.now();
+  try {
+    const byokHeader = getByokHeader(request.headers);
+    const { isByok } = resolveSarvamAuth(byokHeader);
+
+    const parsed = await parseVoiceTurnRequest(request);
+    if (parsed instanceof Response) return parsed;
+
+    const { mode, state, audioBlob, audioFileName, candidateText } = parsed;
+    const language = state.language;
+    const stage2Enabled = state.stage2Enabled ?? state.compiledJd.stage2Enabled ?? true;
+    const stage2Type: Stage2Type = state.stage2Type ?? state.compiledJd.stage2Type ?? "roleplay";
+    const maxTurns = getMaxTurnsForSession(isByok);
+    const honorific =
+      state.candidate.facts?.honorific ??
+      chooseHonorific(state.candidate.facts?.gender);
+
+    // Sliding-window per-IP rate limit (automatically bypassed for BYOK)
+    const rl = checkRequestRateLimit({
+      headers: request.headers,
+      bucket: "voice-turn",
+      isByok,
+    });
+    if (!rl.allowed) {
+      return createErrorResponse(
+        429,
+        "RATE_LIMITED",
+        "Voice turn rate limit reached for this IP. Wait briefly or add your own Sarvam API key in BYOK settings.",
+        { retryAfterSec: rl.retryAfterSec, canUseByok: true },
+      );
+    }
+
+    // --- MODE: START (0 LLM/STT/Prism credits — deterministic human opener + Bulbul MP3) ---
+    if (mode === "start") {
+      const openerText = buildOpeningLine({
+        candidateName: state.candidate.name,
+        spokenName: state.candidate.facts?.spokenName,
+        roleTitle: state.compiledJd.roleTitle,
+        language,
+        honorific,
+      });
+
+      const tts = await sarvamTts({
+        text: openerText,
+        language,
+        apiKey: byokHeader,
+      });
+
+      const payload: VoiceTurnResponse = {
+        mode: "start",
+        candidateTranscript: "",
+        emptyAudio: false,
+        interviewerText: openerText,
+        audioBase64: tts.data.audioBase64,
+        audioMimeType: tts.data.audioMimeType,
+        speaker: tts.data.speaker,
+        stage: 1,
+        stageTransitioned: false,
+        stage2Type,
+        turnCount: 0,
+        maxTurns,
+        isCallComplete: false,
+        latency: {
+          bulbulMs: tts.latencyMs,
+          totalMs: Math.round(performance.now() - t0),
+        },
+        byokUsed: isByok,
+      };
+      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    // --- MODE: TURN ---
+    const turnCap = checkSessionTurnCap(state.turnCount, isByok);
+    if (!turnCap.allowed) {
+      return createErrorResponse(
+        429,
+        turnCap.code ?? "TURN_LIMIT_REACHED",
+        turnCap.message ?? "Turn limit reached.",
+        { canUseByok: !isByok },
+      );
+    }
+
+    // 1. Speech-to-Text via Saaras v4 (with compiled JD keyterms), or mic-free text reply
+    let candidateTranscript = "";
+    let detectedLanguage: string | undefined;
+    let saarasMs: number | undefined;
+
+    if (audioBlob) {
+      if (audioBlob.size >= MIN_AUDIO_BYTES) {
+        const stt = await sarvamStt({
+          audioBlob,
+          fileName: audioFileName,
+          language,
+          keyterms: state.compiledJd.keyterms,
+          apiKey: byokHeader,
+        });
+        candidateTranscript = stt.data.transcript;
+        detectedLanguage = stt.data.languageCode;
+        saarasMs = stt.latencyMs;
+      } else {
+        saarasMs = 0;
+      }
+    } else if (candidateText !== undefined) {
+      candidateTranscript = sanitizeValue(candidateText, 600);
+      saarasMs = 0;
+    } else {
+      return createErrorResponse(
+        400,
+        "BAD_REQUEST",
+        "Provide an 'audio' recording or 'candidateText' for mode 'turn'.",
+      );
+    }
+
+    // 2. Empty-STT short-circuit: do NOT burn turnCount, Prism, or 105B
+    if (!candidateTranscript.trim()) {
+      const retryText = buildEmptyAudioRetryLine(language);
+      const tts = await sarvamTts({
+        text: retryText,
+        language,
+        apiKey: byokHeader,
+      });
+
+      const payload: VoiceTurnResponse = {
+        mode: "turn",
+        candidateTranscript: "",
+        detectedLanguage,
+        emptyAudio: true,
+        interviewerText: retryText,
+        audioBase64: tts.data.audioBase64,
+        audioMimeType: tts.data.audioMimeType,
+        speaker: tts.data.speaker,
+        stage: state.stage,
+        stageTransitioned: false,
+        stage2Type,
+        turnCount: state.turnCount,
+        maxTurns,
+        isCallComplete: false,
+        latency: {
+          ...(saarasMs !== undefined ? { saarasMs } : {}),
+          bulbulMs: tts.latencyMs,
+          totalMs: Math.round(performance.now() - t0),
+        },
+        byokUsed: isByok,
+      };
+      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    const nextTurnCount = state.turnCount + 1;
+    const updatedTranscript: TranscriptTurn[] = [
+      ...state.transcript,
+      {
+        role: "candidate",
+        text: candidateTranscript,
+        stage: state.stage,
+        turnNumber: nextTurnCount,
+        ...(detectedLanguage ? { languageCode: detectedLanguage } : {}),
+      },
+    ];
+
+    // 3. Graceful closing on the final allowed turn (turn 8 demo / turn 14 BYOK)
+    if (turnCap.isFinalTurn) {
+      const closingText = buildClosingLine({
+        language,
+        honorific,
+        fromStage2: state.stage === 2,
+      });
+      const tts = await sarvamTts({
+        text: closingText,
+        language,
+        apiKey: byokHeader,
+      });
+
+      const payload: VoiceTurnResponse = {
+        mode: "turn",
+        candidateTranscript,
+        detectedLanguage,
+        emptyAudio: false,
+        interviewerText: closingText,
+        audioBase64: tts.data.audioBase64,
+        audioMimeType: tts.data.audioMimeType,
+        speaker: tts.data.speaker,
+        stage: state.stage,
+        stageTransitioned: false,
+        stage2Type,
+        turnCount: nextTurnCount,
+        maxTurns,
+        isCallComplete: true,
+        completionReason: "turn_limit",
+        latency: {
+          ...(saarasMs !== undefined ? { saarasMs } : {}),
+          bulbulMs: tts.latencyMs,
+          totalMs: Math.round(performance.now() - t0),
+        },
+        byokUsed: isByok,
+      };
+      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    // 4. Sarvam Prism Stage Gate & Guardrails (~150ms System-1 decision)
+    const prismRes = await sarvamPrism({
+      state: buildPrismStageGateState({
+        compiledJd: state.compiledJd,
+        flags: state.candidate.flags,
+        probeQuestions: state.candidate.probeQuestions,
+        stage: state.stage,
+        turnCount: nextTurnCount,
+        transcript: updatedTranscript,
+      }),
+      questions: buildPrismStageGateQuestions(stage2Enabled),
+      apiKey: byokHeader,
+    });
+
+    const answers = prismRes.data.answers;
+    const readyScore = getNoulScore(answers.ready_for_stage2);
+    const offTopicScore = getNoulScore(answers.off_topic_guard);
+    const resumeContradictionScore = getNoulScore(answers.resume_contradiction);
+    const promptInjectionScore = getNoulScore(answers.prompt_injection);
+    const routeAnswer = answers.stage_route;
+    const stageRoute = parseStageRoute(
+      routeAnswer?.type === "choice" ? routeAnswer.choice : "probe_more",
+    );
+    const routeConfidence = prismConfidenceFloat(routeAnswer);
+    const routeProbabilities =
+      routeAnswer?.type === "choice" ? routeAnswer.probabilities : undefined;
+    const answerClarityPct = prismScoreToPct(answers.answer_clarity, 5);
+
+    const prismGate: PrismGateSnapshot = {
+      readyForStage2: stage2Enabled && (stageRoute === "start_stage2" || readyScore >= 0.65),
+      readyScore,
+      stageRoute,
+      offTopic: offTopicScore >= 0.65,
+      offTopicScore,
+      answerClarityPct,
+      confidence: routeConfidence,
+      resumeContradiction: resumeContradictionScore >= 0.65,
+      resumeContradictionScore,
+      promptInjection: promptInjectionScore >= 0.65,
+      promptInjectionScore,
+      ...(routeProbabilities ? { routeProbabilities } : {}),
+    };
+
+    // Determine stage transition or clean wrap-up
+    let nextStage: InterviewStage = state.stage;
+    let stageTransitioned = false;
+    let shouldWrapUp = false;
+
+    const stage2CandidateTurns = updatedTranscript.filter(
+      (t) => t.stage === 2 && t.role === "candidate",
+    ).length;
+
+    if (state.stage === 1) {
+      if (stageRoute === "wrap_up" && routeConfidence >= 0.78 && nextTurnCount >= 2) {
+        shouldWrapUp = true;
+      } else if (stage2Enabled) {
+        const prismWantsStage2 =
+          (stageRoute === "start_stage2" || readyScore >= 0.65) && nextTurnCount >= 2;
+        const budgetRequiresStage2 = nextTurnCount >= Math.min(4, Math.max(2, maxTurns - 3));
+        if (prismWantsStage2 || budgetRequiresStage2) {
+          nextStage = 2;
+          stageTransitioned = true;
+        }
+      }
+    } else if (
+      stageRoute === "wrap_up" &&
+      routeConfidence >= 0.78 &&
+      stage2CandidateTurns >= 3
+    ) {
+      shouldWrapUp = true;
+    }
+
+    if (shouldWrapUp) {
+      const closingText = buildClosingLine({
+        language,
+        honorific,
+        fromStage2: state.stage === 2,
+      });
+      const tts = await sarvamTts({
+        text: closingText,
+        language,
+        apiKey: byokHeader,
+      });
+      const payload: VoiceTurnResponse = {
+        mode: "turn",
+        candidateTranscript,
+        detectedLanguage,
+        emptyAudio: false,
+        interviewerText: closingText,
+        audioBase64: tts.data.audioBase64,
+        audioMimeType: tts.data.audioMimeType,
+        speaker: tts.data.speaker,
+        stage: state.stage,
+        stageTransitioned: false,
+        stage2Type,
+        turnCount: nextTurnCount,
+        maxTurns,
+        isCallComplete: true,
+        completionReason: "wrap_up",
+        prismGate,
+        latency: {
+          ...(saarasMs !== undefined ? { saarasMs } : {}),
+          prismMs: prismRes.latencyMs,
+          bulbulMs: tts.latencyMs,
+          totalMs: Math.round(performance.now() - t0),
+        },
+        byokUsed: isByok,
+      };
+      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+    }
+
+    // 5. Generate spoken reply with Sarvam 105B
+    // Stage 1 keeps an immutable system prefix for KV prefix caching (₹10 -> ₹0.25/1M).
+    // Stage 2 switches to a completely isolated prompt with zero Stage 1 bleed.
+    let messages: ChatMessage[];
+    if (nextStage === 1) {
+      const immutableStage1System = buildStage1SystemPrompt({
+        compiledJd: state.compiledJd,
+        candidateName: state.candidate.name,
+        honorific,
+        spokenExperienceText: spokenExperience(
+          state.candidate.facts?.totalExperienceMonths,
+        ),
+        flags: state.candidate.flags,
+        probeQuestions: state.candidate.probeQuestions,
+        facts: state.candidate.facts,
+        language,
+      });
+      const history = buildConversationMessages(updatedTranscript, 1);
+      messages = [{ role: "system", content: immutableStage1System }, ...history];
+
+      const trailingDirective = buildStage1TurnDirective({
+        offTopicDetected: prismGate.offTopic,
+        promptInjectionDetected: prismGate.promptInjection,
+        resumeContradictionDetected: prismGate.resumeContradiction,
+      });
+      if (trailingDirective) {
+        messages.push({ role: "system", content: trailingDirective });
+      }
+    } else {
+      const isolatedStage2System = buildStage2IsolatedSystemPrompt({
+        compiledJd: state.compiledJd,
+        candidateName: state.candidate.name,
+        honorific,
+        stage2Type,
+        language,
+        stage2TurnsSoFar: stageTransitioned ? 0 : Math.max(0, stage2CandidateTurns - 1),
+        isTransitionTurn: stageTransitioned,
+        isClosingTurn: false,
+      });
+      if (stageTransitioned) {
+        messages = [
+          { role: "system", content: isolatedStage2System },
+          {
+            role: "user",
+            content:
+              "Stage 1 is complete. Deliver ONLY the brief Stage 2 setup now and ask if the candidate is ready.",
+          },
+        ];
+      } else {
+        const stage2History = buildConversationMessages(updatedTranscript, 2);
+        messages = [{ role: "system", content: isolatedStage2System }, ...stage2History];
+      }
+    }
+
+    const chatRes = await sarvamChat({
+      messages,
+      temperature: nextStage === 2 ? 0.35 : 0.25,
+      maxTokens: 160,
+      apiKey: byokHeader,
+    });
+
+    const interviewerText =
+      sanitizeSpokenReply(chatRes.data.content, { singleQuestion: nextStage === 1 }) ||
+      buildEmptyAudioRetryLine(language);
+
+    // 6. Synthesize interviewer MP3 via Bulbul v4 Flash
+    const tts = await sarvamTts({
+      text: interviewerText,
+      language,
+      apiKey: byokHeader,
+    });
+
+    const latency: LatencyBreakdown = {
+      ...(saarasMs !== undefined ? { saarasMs } : {}),
+      prismMs: prismRes.latencyMs,
+      llmMs: chatRes.latencyMs,
+      bulbulMs: tts.latencyMs,
+      totalMs: Math.round(performance.now() - t0),
+      ...(chatRes.data.usage?.cachedTokens !== undefined
+        ? { cachedTokens: chatRes.data.usage.cachedTokens }
+        : {}),
+      ...(chatRes.data.usage?.promptTokens !== undefined
+        ? { promptTokens: chatRes.data.usage.promptTokens }
+        : {}),
+    };
+
+    const payload: VoiceTurnResponse = {
+      mode: "turn",
+      candidateTranscript,
+      detectedLanguage,
+      emptyAudio: false,
+      interviewerText,
+      audioBase64: tts.data.audioBase64,
+      audioMimeType: tts.data.audioMimeType,
+      speaker: tts.data.speaker,
+      stage: nextStage,
+      stageTransitioned,
+      stage2Type,
+      turnCount: nextTurnCount,
+      maxTurns,
+      isCallComplete: false,
+      prismGate,
+      latency,
+      byokUsed: isByok,
+    };
+
+    return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+  } catch (err) {
+    return handleRouteError(err);
+  }
+}

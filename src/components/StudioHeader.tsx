@@ -24,17 +24,17 @@ export function StudioHeader({
   children,
 }: StudioHeaderProps) {
   return (
-    <header className="sticky top-0 z-20 bg-[#FAF8F5]/95 backdrop-blur-xs">
+    <header className="shrink-0 sticky top-0 z-20 bg-[#FAF8F5]/95 backdrop-blur-xs">
       <div className="border-b border-[#E6E1D8]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-3">
+        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
           {/* Brand Colophon */}
           <div className="flex items-center gap-2.5 min-w-0">
             <svg
               viewBox="0 0 32 32"
-              width="28"
-              height="28"
+              width="26"
+              height="26"
               aria-hidden="true"
-              className="w-7 h-7 shrink-0"
+              className="w-[26px] h-[26px] shrink-0"
             >
               <rect width="32" height="32" rx="5.7" fill="#141413" />
               <path
@@ -49,7 +49,7 @@ export function StudioHeader({
             </svg>
 
             <div className="flex items-baseline gap-1.5 min-w-0">
-              <h1 className="font-serif text-[21px] leading-none font-medium tracking-tight text-[#141413]">
+              <h1 className="font-serif text-[20px] leading-none font-medium tracking-tight text-[#141413]">
                 Parakh
               </h1>
               <span className="text-xs text-[#5C5954] font-normal">परख</span>
@@ -57,7 +57,7 @@ export function StudioHeader({
 
             <span
               aria-hidden="true"
-              className="hidden sm:block h-4 w-px bg-[#E6E1D8] mx-1 shrink-0"
+              className="hidden sm:block h-3.5 w-px bg-[#E6E1D8] mx-0.5 shrink-0"
             />
             <span className="hidden sm:inline font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954] shrink-0">
               VOICE SCREENER
@@ -65,12 +65,12 @@ export function StudioHeader({
           </div>
 
           {/* Right Controls */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {/* Desktop 5-Language Segmented Hairline Rail */}
             <div
               role="group"
               aria-label="Interview language"
-              className="hidden sm:flex items-center h-8 rounded-[5px] border border-[#E6E1D8] divide-x divide-[#E6E1D8] overflow-hidden bg-[#FAF8F5]"
+              className="hidden sm:flex items-center h-7 rounded-[5px] border border-[#E6E1D8] divide-x divide-[#E6E1D8] overflow-hidden bg-[#FAF8F5]"
             >
               {LANGUAGE_ORDER.map((code) => {
                 const preset = LANGUAGE_PRESETS[code];
@@ -82,7 +82,7 @@ export function StudioHeader({
                     aria-pressed={active}
                     title={preset.label}
                     onClick={() => onLanguageChange(code)}
-                    className={`h-full px-2.5 text-[11px] font-medium transition-colors duration-150 cursor-pointer ${
+                    className={`h-full px-2.5 text-[11px] font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                       active
                         ? "bg-[#141413] text-[#FAF8F5]"
                         : "text-[#5C5954] hover:text-[#141413] hover:bg-[#FFFFFF]/70"
@@ -99,7 +99,7 @@ export function StudioHeader({
               type="button"
               aria-expanded={byokOpen}
               onClick={onToggleByok}
-              className={`h-8 inline-flex items-center gap-1.5 px-2.5 rounded-[5px] border text-xs font-medium transition-colors duration-150 cursor-pointer ${
+              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[5px] border text-xs font-medium transition-colors duration-150 cursor-pointer ${
                 byokOpen
                   ? "border-[#141413] bg-[#FFFFFF] text-[#141413]"
                   : byokActive
@@ -143,7 +143,7 @@ export function StudioHeader({
                 aria-pressed={active}
                 title={preset.label}
                 onClick={() => onLanguageChange(code)}
-                className={`relative py-2 px-1 text-[11px] font-medium text-center truncate transition-colors duration-150 cursor-pointer ${
+                className={`relative py-1.5 px-0.5 text-[10.5px] font-medium text-center whitespace-nowrap transition-colors duration-150 cursor-pointer ${
                   active
                     ? "bg-[#FFFFFF] text-[#141413]"
                     : "text-[#5C5954] hover:text-[#141413]"

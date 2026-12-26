@@ -1,5 +1,6 @@
 import {
   BYOK_HEADER,
+  BYOK_MAX_TURNS,
   DEMO_MAX_TURNS,
   MAX_UPLOAD_BYTES,
   type HealthResponse,
@@ -20,10 +21,11 @@ export async function GET(request: Request) {
     limits: {
       maxUploadBytes: MAX_UPLOAD_BYTES,
       demoMaxTurns: DEMO_MAX_TURNS,
+      byokMaxTurns: BYOK_MAX_TURNS,
     },
     models: {
       docAi: "sarvam-vision (/doc-ai/v1/job/parse)",
-      stt: "saaras:v4 (codemix)",
+      stt: "saaras:v4 (codemix + keyterms)",
       decision: "sarvam-prism (/v2/systemone)",
       llm: "sarvam-105b-conversations (/v2/chat/completions)",
       tts: "bulbul:v4-flash (mp3 /text-to-speech)",

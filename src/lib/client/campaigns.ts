@@ -1,0 +1,401 @@
+import {
+  SAMPLE_CANDIDATES,
+  SAMPLE_COMPILED_JD,
+  SAMPLE_JD_TEXT,
+} from "@/lib/sample-fixture";
+import type {
+  CandidateRecord,
+  CompiledJD,
+  LanguageMode,
+} from "@/lib/types";
+
+export interface CampaignRecord {
+  id: string;
+  name: string;
+  createdAt: string;
+  updatedAt: string;
+  language: LanguageMode;
+  jdText: string;
+  compiledJd: CompiledJD | null;
+  candidates: CandidateRecord[];
+  selectedCandidateId: string | null;
+  isSample?: boolean;
+}
+
+export interface CampaignStoreState {
+  activeCampaignId: string;
+  campaigns: CampaignRecord[];
+}
+
+export interface CampaignKpis {
+  total: number;
+  ready: number;
+  screened: number;
+  shortlisted: number;
+  retry: number;
+}
+
+export interface PreCampaignValidation {
+  valid: boolean;
+  missingPhoneCount: number;
+  duplicatePhoneCount: number;
+  duplicateNameCount: number;
+  unknownRequiredCount: number;
+  warnings: string[];
+  candidateWarnings: Record<string, string[]>;
+}
+
+const CAMPAIGNS_STORAGE_KEY = "parakh.campaigns.v1";
+const PARSE_CACHE_STORAGE_KEY = "parakh.parse-cache.v1";
+const MAX_PARSE_CACHE_ENTRIES = 36;
+const SAMPLE_CAMPAIGN_ID = "campaign-sample-cloudbreeze";
+const FIXED_SAMPLE_ISO = "2026-12-26T00:00:00.000Z";
+
+export function normalizeUiLanguage(lang: LanguageMode | string | undefined): LanguageMode {
+  if (
+    lang === "hinglish" ||
+    lang === "en-IN" ||
+    lang === "hi-IN" ||
+    lang === "ta-IN" ||
+    lang === "kn-IN"
+  ) {
+    return lang;
+  }
+  return "hinglish";
+}
+
+export function createSampleCampaign(): CampaignRecord {
+  const candidates = structuredClone(SAMPLE_CANDIDATES);
+  return {
+    id: SAMPLE_CAMPAIGN_ID,
+    name: "Inside Sales · CloudBreeze (Sample)",
+    createdAt: FIXED_SAMPLE_ISO,
+    updatedAt: FIXED_SAMPLE_ISO,
+    language: "hinglish",
+    jdText: SAMPLE_JD_TEXT,
+    compiledJd: structuredClone(SAMPLE_COMPILED_JD),
+    candidates,
+    selectedCandidateId: candidates[0]?.id ?? null,
+    isSample: true,
+  };
+}
+
+export function createEmptyCampaign(
+  name = "Untitled Role Campaign",
+  language: LanguageMode = "hinglish",
+): CampaignRecord {
+  const now = new Date().toISOString();
+  return {
+    id: `campaign-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`,
+    name,
+    createdAt: now,
+    updatedAt: now,
+    language: normalizeUiLanguage(language),
+    jdText: "",
+    compiledJd: null,
+    candidates: [],
+    selectedCandidateId: null,
+    isSample: false,
+  };
+}
+
+const SERVER_SNAPSHOT: CampaignStoreState = (() => {
+  const sample = createSampleCampaign();
+  return {
+    activeCampaignId: sample.id,
+    campaigns: [sample],
+  };
+})();
+
+let clientSnapshot: CampaignStoreState | null = null;
+const listeners = new Set<() => void>();
+
+function sanitizeCandidateForStorage(c: CandidateRecord): CandidateRecord {
+  // Keep localStorage lean by trimming long raw resume markdown
+  if (!c.resumeText || c.resumeText.length <= 1200) return c;
+  return { ...c, resumeText: c.resumeText.slice(0, 1200) };
+}
+
+function readFromLocalStorage(): CampaignStoreState {
+  if (typeof window === "undefined") return SERVER_SNAPSHOT;
+  try {
+    const raw = window.localStorage.getItem(CAMPAIGNS_STORAGE_KEY);
+    if (!raw) return SERVER_SNAPSHOT;
+    const parsed = JSON.parse(raw) as Partial<CampaignStoreState>;
+    if (!Array.isArray(parsed.campaigns) || parsed.campaigns.length === 0) {
+      return SERVER_SNAPSHOT;
+    }
+    const validCampaigns = parsed.campaigns
+      .filter(
+        (c): c is CampaignRecord =>
+          Boolean(c && typeof c.id === "string" && typeof c.name === "string" && Array.isArray(c.candidates)),
+      )
+      .map((c) => ({
+        ...c,
+        language: normalizeUiLanguage(c.language),
+      }));
+    if (validCampaigns.length === 0) return SERVER_SNAPSHOT;
+    const activeId = validCampaigns.some((c) => c.id === parsed.activeCampaignId)
+      ? (parsed.activeCampaignId as string)
+      : validCampaigns[0].id;
+    return {
+      activeCampaignId: activeId,
+      campaigns: validCampaigns,
+    };
+  } catch {
+    return SERVER_SNAPSHOT;
+  }
+}
+
+function writeToLocalStorage(state: CampaignStoreState): void {
+  if (typeof window === "undefined") return;
+  try {
+    const slimState: CampaignStoreState = {
+      activeCampaignId: state.activeCampaignId,
+      campaigns: state.campaigns.map((camp) => ({
+        ...camp,
+        candidates: camp.candidates.map(sanitizeCandidateForStorage),
+      })),
+    };
+    window.localStorage.setItem(CAMPAIGNS_STORAGE_KEY, JSON.stringify(slimState));
+  } catch {
+    // Ignore quota errors gracefully; state still holds in React memory
+  }
+}
+
+export function getServerCampaignSnapshot(): CampaignStoreState {
+  return SERVER_SNAPSHOT;
+}
+
+export function getClientCampaignSnapshot(): CampaignStoreState {
+  if (typeof window === "undefined") return SERVER_SNAPSHOT;
+  if (!clientSnapshot) {
+    clientSnapshot = readFromLocalStorage();
+  }
+  return clientSnapshot;
+}
+
+export function subscribeCampaignStore(listener: () => void): () => void {
+  listeners.add(listener);
+  if (typeof window === "undefined") {
+    return () => {
+      listeners.delete(listener);
+    };
+  }
+  const onStorage = (event: StorageEvent) => {
+    if (event.key === CAMPAIGNS_STORAGE_KEY) {
+      clientSnapshot = readFromLocalStorage();
+      listeners.forEach((fn) => fn());
+    }
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    listeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+export function updateCampaignStore(
+  updater: (prev: CampaignStoreState) => CampaignStoreState,
+): void {
+  const current = getClientCampaignSnapshot();
+  const next = updater(current);
+  clientSnapshot = next;
+  writeToLocalStorage(next);
+  listeners.forEach((fn) => fn());
+}
+
+// --- SHA-256 Client Resume Parse Cache (localStorage) ---
+
+interface ParseCacheEntry {
+  cachedAt: number;
+  candidate: CandidateRecord;
+}
+
+export function getCachedResumeParse(cacheKey: string): CandidateRecord | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(PARSE_CACHE_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, ParseCacheEntry>;
+    const hit = map[cacheKey];
+    if (!hit?.candidate) return null;
+    return {
+      ...structuredClone(hit.candidate),
+      cached: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveCachedResumeParse(
+  cacheKey: string,
+  candidate: CandidateRecord,
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = window.localStorage.getItem(PARSE_CACHE_STORAGE_KEY);
+    const map: Record<string, ParseCacheEntry> = raw ? JSON.parse(raw) : {};
+    map[cacheKey] = {
+      cachedAt: Date.now(),
+      candidate: sanitizeCandidateForStorage(candidate),
+    };
+    const keys = Object.keys(map);
+    if (keys.length > MAX_PARSE_CACHE_ENTRIES) {
+      keys
+        .sort((a, b) => (map[a]?.cachedAt ?? 0) - (map[b]?.cachedAt ?? 0))
+        .slice(0, keys.length - MAX_PARSE_CACHE_ENTRIES)
+        .forEach((k) => {
+          delete map[k];
+        });
+    }
+    window.localStorage.setItem(PARSE_CACHE_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+// --- Retry Decision, KPIs & Pre-Campaign Hygiene Validator ---
+
+export function isRetryCandidate(candidate: CandidateRecord): boolean {
+  if (candidate.scorecard?.shortCallGuardTriggered) return true;
+  return (
+    candidate.status === "Pending" ||
+    candidate.status === "Needs Probe" ||
+    candidate.status === "Hold"
+  );
+}
+
+export function getRetryReason(candidate: CandidateRecord): string {
+  if (candidate.scorecard?.shortCallGuardTriggered) {
+    return "Short call (<2 candidate turns)";
+  }
+  if (candidate.status === "Hold") {
+    return candidate.scorecard?.policyReasons?.[0] || "Hold verdict — follow-up needed";
+  }
+  if (candidate.status === "Needs Probe") {
+    const unknownCount = candidate.flags.filter((f) => f.status === "unknown").length;
+    return unknownCount > 0
+      ? `${unknownCount} unverified JD criteria on resume`
+      : "Unscreened — probe queued";
+  }
+  return "Not yet screened";
+}
+
+export function computeCampaignKpis(candidates: CandidateRecord[]): CampaignKpis {
+  let ready = 0;
+  let screened = 0;
+  let shortlisted = 0;
+  let retry = 0;
+
+  for (const c of candidates) {
+    if (c.status === "Pending" || c.status === "Needs Probe") {
+      ready += 1;
+    }
+    if (
+      c.status === "Screened" ||
+      c.status === "Shortlisted" ||
+      c.status === "Hold" ||
+      c.status === "Reject"
+    ) {
+      screened += 1;
+    }
+    if (c.status === "Shortlisted") {
+      shortlisted += 1;
+    }
+    if (isRetryCandidate(c)) {
+      retry += 1;
+    }
+  }
+
+  return {
+    total: candidates.length,
+    ready,
+    screened,
+    shortlisted,
+    retry,
+  };
+}
+
+function normalizePhoneDigits(phone: string): string {
+  const digits = phone.replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export function validateCampaignRoster(
+  candidates: CandidateRecord[],
+): PreCampaignValidation {
+  const phoneCounts = new Map<string, number>();
+  const nameCounts = new Map<string, number>();
+  const candidateWarnings: Record<string, string[]> = {};
+
+  let missingPhoneCount = 0;
+  let unknownRequiredCount = 0;
+
+  for (const c of candidates) {
+    const digits = normalizePhoneDigits(c.phone || "");
+    if (digits.length < 10) {
+      missingPhoneCount += 1;
+    } else {
+      phoneCounts.set(digits, (phoneCounts.get(digits) ?? 0) + 1);
+    }
+
+    const normName = c.name.trim().toLowerCase();
+    if (normName) {
+      nameCounts.set(normName, (nameCounts.get(normName) ?? 0) + 1);
+    }
+
+    const reqUnknown = c.flags.filter(
+      (f) => f.required !== false && f.status === "unknown",
+    ).length;
+    if (reqUnknown > 0) {
+      unknownRequiredCount += 1;
+    }
+  }
+
+  let duplicatePhoneCount = 0;
+  let duplicateNameCount = 0;
+
+  for (const c of candidates) {
+    const notes: string[] = [];
+    const digits = normalizePhoneDigits(c.phone || "");
+    if (digits.length < 10) {
+      notes.push("Missing 10-digit phone");
+    } else if ((phoneCounts.get(digits) ?? 0) > 1) {
+      duplicatePhoneCount += 1;
+      notes.push("Duplicate phone in queue");
+    }
+
+    const normName = c.name.trim().toLowerCase();
+    if (normName && (nameCounts.get(normName) ?? 0) > 1) {
+      duplicateNameCount += 1;
+      notes.push("Duplicate candidate name");
+    }
+
+    if (notes.length > 0) {
+      candidateWarnings[c.id] = notes;
+    }
+  }
+
+  const warnings: string[] = [];
+  if (missingPhoneCount > 0) {
+    warnings.push(`${missingPhoneCount} missing phone`);
+  }
+  if (duplicatePhoneCount > 0) {
+    warnings.push(`${duplicatePhoneCount} duplicate phone rows`);
+  }
+  if (duplicateNameCount > 0) {
+    warnings.push(`${duplicateNameCount} duplicate names`);
+  }
+
+  return {
+    valid: warnings.length === 0,
+    missingPhoneCount,
+    duplicatePhoneCount,
+    duplicateNameCount,
+    unknownRequiredCount,
+    warnings,
+    candidateWarnings,
+  };
+}

@@ -1,0 +1,377 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type {
+  CandidateFacts,
+  CandidateRecord,
+  CompiledJD,
+  PolicyFlag,
+  TranscriptTurn,
+} from "../src/lib/types";
+
+type PolicyModule = typeof import("../src/lib/policy");
+const {
+  buildDualCampaignRows,
+  chooseHonorific,
+  computeDeterministicVerdict,
+  computePolicyMatchPct,
+  decideRetry,
+  escapeFormulaSafeCsvCell,
+  evaluateCandidatePolicy,
+  formatIstDate,
+  normalizeIndianPhone,
+  normalizeThreeValued,
+  sanitizeValue,
+  spokenExperience,
+  validateCampaignCandidates,
+  verdictToCandidateStatus,
+} = (await import(new URL("../src/lib/policy.ts", import.meta.url).href)) as PolicyModule;
+
+const TEST_JD: CompiledJD = {
+  roleTitle: "Inside Sales Associate",
+  summary: "Outbound B2B calling role in Bengaluru.",
+  criteria: [
+    {
+      id: "outbound_exp",
+      label: "1+ yr outbound calling",
+      required: true,
+      probeHint: "Ask about daily call volume.",
+    },
+    {
+      id: "bengaluru_onsite",
+      label: "Bengaluru on-site",
+      required: true,
+      probeHint: "Confirm Bengaluru office commute.",
+    },
+    {
+      id: "crm_tools",
+      label: "CRM pipeline hygiene",
+      required: false,
+      probeHint: "Ask which CRM they used.",
+    },
+  ],
+  stage2Enabled: true,
+  stage2Type: "roleplay",
+  stage2Brief: "Handle a pricing objection from a small business owner.",
+  keyterms: ["outbound", "CRM"],
+};
+
+describe("normalizeIndianPhone", () => {
+  it("normalizes common Indian mobile formats to +91XXXXXXXXXX", () => {
+    assert.deepEqual(normalizeIndianPhone("9876543210"), {
+      normalized: "+919876543210",
+      error: "",
+    });
+    assert.deepEqual(normalizeIndianPhone("+91 98765-43210"), {
+      normalized: "+919876543210",
+      error: "",
+    });
+    assert.deepEqual(normalizeIndianPhone("0091 81234 56789"), {
+      normalized: "+918123456789",
+      error: "",
+    });
+    assert.deepEqual(normalizeIndianPhone("07011223344"), {
+      normalized: "+917011223344",
+      error: "",
+    });
+  });
+
+  it("picks first valid mobile when multiple numbers appear", () => {
+    assert.deepEqual(normalizeIndianPhone("080-22334455 / +91 63612 34567"), {
+      normalized: "+916361234567",
+      error: "",
+    });
+  });
+
+  it("returns explicit error for missing or invalid numbers", () => {
+    assert.equal(normalizeIndianPhone("").normalized, "");
+    assert.equal(normalizeIndianPhone("").error, "no number on resume");
+    assert.equal(normalizeIndianPhone("12345").normalized, "");
+    assert.match(normalizeIndianPhone("12345").error, /got 5 digits/);
+    assert.equal(normalizeIndianPhone("5123456789").normalized, "");
+  });
+});
+
+describe("sanitizeValue", () => {
+  it("strips control characters, template braces, collapses whitespace, and truncates", () => {
+    assert.equal(sanitizeValue("  Hello\n\t{{inject}}  world  "), "Hello inject world");
+    assert.equal(sanitizeValue(null), "");
+    const truncated = sanitizeValue("abcdefghij", 6);
+    assert.equal(truncated.length, 6);
+    assert.ok(truncated.endsWith("…"));
+  });
+});
+
+describe("chooseHonorific", () => {
+  it("maps male/female/unknown and lets explicit override win", () => {
+    assert.equal(chooseHonorific("male"), "sir");
+    assert.equal(chooseHonorific("female"), "ma'am");
+    assert.equal(chooseHonorific("unknown"), "ji");
+    assert.equal(chooseHonorific(null), "ji");
+    assert.equal(chooseHonorific("male", "female"), "ma'am");
+    assert.equal(chooseHonorific("female", "unknown"), "ji");
+  });
+});
+
+describe("spokenExperience", () => {
+  it("formats months cleanly for TTS without decimals", () => {
+    assert.equal(spokenExperience(0), "0");
+    assert.equal(spokenExperience(1), "1 month");
+    assert.equal(spokenExperience(7), "7 months");
+    assert.equal(spokenExperience(12), "1 year");
+    assert.equal(spokenExperience(18), "1 and a half years");
+    assert.equal(spokenExperience(24), "2 years");
+    assert.equal(spokenExperience(30), "2 and a half years");
+    assert.equal(spokenExperience(-3), "");
+    assert.equal(spokenExperience(null), "");
+  });
+});
+
+describe("3-valued policy evaluation", () => {
+  it("preserves unknown instead of collapsing to false and prioritizes unknown probes", () => {
+    assert.equal(normalizeThreeValued(undefined), "unknown");
+    assert.equal(normalizeThreeValued("yes"), "true");
+    assert.equal(normalizeThreeValued("false"), "false");
+
+    const facts: CandidateFacts = {
+      name: "Aarav",
+      phone: "+919876543210",
+      email: null,
+      location: "Pune",
+      totalExperienceMonths: 18,
+      relevantExperienceMonths: 18,
+      currentOrLastRole: "Sales Exec",
+      skills: ["Calling"],
+      languages: ["Hindi", "English"],
+      shiftAvailability: "unknown",
+      noticePeriodDays: 15,
+      highlights: [],
+      probeTopic: "daily SMB outbound demos",
+      criterionClaims: {
+        outbound_exp: { status: "true", evidence: "18 months calling" },
+        // bengaluru_onsite deliberately omitted -> MUST remain "unknown"
+      },
+    };
+
+    const res = evaluateCandidatePolicy({
+      compiledJd: TEST_JD,
+      facts,
+      phoneNormalized: "+919876543210",
+    });
+
+    const onsite = res.flags.find((f) => f.criterionId === "bengaluru_onsite");
+    assert.equal(onsite?.status, "unknown");
+    assert.equal(res.initialStatus, "Needs Probe");
+    assert.equal(res.probeQuestions[0], "Confirm Bengaluru office commute.");
+    assert.ok(res.probeQuestions.some((q) => q.includes("daily SMB outbound demos")));
+  });
+
+  it("never auto-rejects on paper flags alone", () => {
+    const facts: CandidateFacts = {
+      name: "Vikram",
+      phone: "",
+      email: null,
+      location: "Delhi",
+      totalExperienceMonths: 3,
+      relevantExperienceMonths: 3,
+      currentOrLastRole: "Intern",
+      skills: [],
+      languages: ["Hindi"],
+      shiftAvailability: "false",
+      noticePeriodDays: 0,
+      highlights: [],
+      criterionClaims: {
+        outbound_exp: { status: "false", evidence: "Only 3 months" },
+        bengaluru_onsite: { status: "false", evidence: "Lives in Delhi" },
+      },
+    };
+
+    const res = evaluateCandidatePolicy({
+      compiledJd: TEST_JD,
+      facts,
+      phoneNormalized: "",
+    });
+    assert.equal(res.initialStatus, "Needs Probe");
+    assert.ok(res.paperNotes.includes("no_phone"));
+  });
+});
+
+describe("computeDeterministicVerdict", () => {
+  const fullFlagsPass: PolicyFlag[] = [
+    { criterionId: "outbound_exp", label: "Outbound exp", status: "true", evidence: "2 yrs", required: true },
+    { criterionId: "bengaluru_onsite", label: "Bengaluru on-site", status: "true", evidence: "Confirmed", required: true },
+    { criterionId: "crm_tools", label: "CRM", status: "true", evidence: "Zoho", required: false },
+  ];
+
+  const twoCandidateTurns: TranscriptTurn[] = [
+    { role: "interviewer", text: "Hello!", stage: 1, turnNumber: 0 },
+    { role: "candidate", text: "Haan ji, main Bengaluru mein hi rehta hoon.", stage: 1, turnNumber: 1 },
+    { role: "interviewer", text: "Role-play ready?", stage: 2, turnNumber: 1 },
+    { role: "candidate", text: "Ji bilkul, aapka billing time daily 1 hour bachega.", stage: 2, turnNumber: 2 },
+  ];
+
+  it("forces HOLD when fewer than 2 substantive candidate turns exist", () => {
+    const shortTranscript: TranscriptTurn[] = [
+      { role: "interviewer", text: "Hello!", stage: 1, turnNumber: 0 },
+      { role: "candidate", text: "Hello?", stage: 1, turnNumber: 1 },
+    ];
+    const out = computeDeterministicVerdict({
+      flags: fullFlagsPass,
+      scores: { roleFit: 95, communication: 95, appliedRound: 95 },
+      transcript: shortTranscript,
+      stage2Enabled: true,
+      stageReached: 2,
+    });
+    assert.equal(out.verdict, "HOLD");
+    assert.equal(out.shortCallGuardTriggered, true);
+    assert.equal(out.candidateTurns, 1);
+    assert.equal(out.candidateStatus, "Hold");
+  });
+
+  it("returns SHORTLIST when all required criteria pass, Stage 2 reached, and Prism scores pass", () => {
+    const out = computeDeterministicVerdict({
+      flags: fullFlagsPass,
+      scores: { roleFit: 80, communication: 75, appliedRound: 85 },
+      transcript: twoCandidateTurns,
+      stage2Enabled: true,
+      stageReached: 2,
+    });
+    assert.equal(out.verdict, "SHORTLIST");
+    assert.equal(out.shortCallGuardTriggered, false);
+    assert.equal(out.policyMatch, 100);
+    assert.equal(verdictToCandidateStatus(out.verdict), "Shortlisted");
+  });
+
+  it("returns REJECT when a required criterion is confirmed false", () => {
+    const failedFlags: PolicyFlag[] = [
+      { criterionId: "outbound_exp", label: "Outbound exp", status: "true", evidence: "2 yrs", required: true },
+      { criterionId: "bengaluru_onsite", label: "Bengaluru on-site", status: "false", evidence: "Refused on-site", required: true },
+    ];
+    const out = computeDeterministicVerdict({
+      flags: failedFlags,
+      scores: { roleFit: 85, communication: 85, appliedRound: 85 },
+      transcript: twoCandidateTurns,
+      stage2Enabled: true,
+      stageReached: 2,
+    });
+    assert.equal(out.verdict, "REJECT");
+    assert.equal(out.candidateStatus, "Reject");
+  });
+
+  it("returns HOLD when an unverified required criterion remains unknown", () => {
+    const unknownFlags: PolicyFlag[] = [
+      { criterionId: "outbound_exp", label: "Outbound exp", status: "true", evidence: "2 yrs", required: true },
+      { criterionId: "bengaluru_onsite", label: "Bengaluru on-site", status: "unknown", evidence: "Not asked", required: true },
+    ];
+    const out = computeDeterministicVerdict({
+      flags: unknownFlags,
+      scores: { roleFit: 85, communication: 85, appliedRound: 85 },
+      transcript: twoCandidateTurns,
+      stage2Enabled: true,
+      stageReached: 2,
+    });
+    assert.equal(out.verdict, "HOLD");
+    assert.ok(computePolicyMatchPct(unknownFlags) > 50);
+  });
+});
+
+describe("formatIstDate", () => {
+  it("converts late-night UTC into next calendar day in Asia/Kolkata", () => {
+    const utcLateNight = new Date("2026-12-25T20:00:00.000Z"); // 01:30 AM IST on Dec 26
+    const formatted = formatIstDate(utcLateNight);
+    assert.match(formatted, /26/);
+    assert.match(formatted, /December/);
+    assert.match(formatted, /2026/);
+  });
+});
+
+describe("campaign retry, validation & dual CSV helpers", () => {
+  it("retries non-final/unknown/short-call outcomes and stops on final outcomes", () => {
+    assert.deepEqual(decideRetry({ shortCallGuardTriggered: true }), {
+      retry: true,
+      reason: "short_call_guard",
+    });
+    assert.deepEqual(decideRetry({ callOutcome: "busy_callback" }), {
+      retry: true,
+      reason: "busy_callback",
+    });
+    assert.deepEqual(decideRetry({ callOutcome: "do_not_call" }), {
+      retry: false,
+      reason: "",
+    });
+    assert.deepEqual(decideRetry({ callOutcome: "mystery_status" }), {
+      retry: true,
+      reason: "unknown_outcome:mystery_status",
+    });
+    assert.deepEqual(decideRetry({ status: "Shortlisted" }), {
+      retry: false,
+      reason: "",
+    });
+    assert.deepEqual(decideRetry({ status: "Hold" }), {
+      retry: true,
+      reason: "hold_review",
+    });
+  });
+
+  it("flags duplicate phones, bad E.164 numbers, and missing phones", () => {
+    const rows: CandidateRecord[] = [
+      {
+        id: "c1",
+        name: "Aarav",
+        phone: "+919876543210",
+        fileName: "a.pdf",
+        status: "Pending",
+        flags: [{ criterionId: "k1", label: "K1", status: "unknown", evidence: "", required: true }],
+        probeQuestions: [],
+        resumeHash: "hash1",
+      },
+      {
+        id: "c2",
+        name: "Neha",
+        phone: "+919876543210",
+        fileName: "n.pdf",
+        status: "Pending",
+        flags: [],
+        probeQuestions: [],
+        resumeHash: "hash1",
+      },
+      {
+        id: "c3",
+        name: "Vikram",
+        phone: "",
+        fileName: "v.pdf",
+        status: "Pending",
+        flags: [],
+        probeQuestions: [],
+      },
+    ];
+    const summary = validateCampaignCandidates(rows);
+    assert.equal(summary.valid, false);
+    assert.equal(summary.dialableRows, 1);
+    assert.deepEqual(summary.duplicatePhoneIds, ["c2"]);
+    assert.deepEqual(summary.duplicateResumeIds, ["c2"]);
+    assert.deepEqual(summary.missingPhoneIds, ["c3"]);
+    assert.equal(summary.unknownRequiredCount, 1);
+  });
+
+  it("neutralizes spreadsheet formula prefixes and builds machine/human dual rows", () => {
+    assert.equal(escapeFormulaSafeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
+    assert.equal(escapeFormulaSafeCsvCell("+919876543210"), "'+919876543210");
+    assert.equal(escapeFormulaSafeCsvCell('Hello, "World"'), '"Hello, ""World"""');
+
+    const pair = buildDualCampaignRows(
+      {
+        id: "c1",
+        name: "Aarav Sharma",
+        phone: "+919876543210",
+        fileName: "aarav.pdf",
+        status: "Needs Probe",
+        flags: [{ criterionId: "bengaluru_onsite", label: "Onsite", status: "unknown", evidence: "" }],
+        probeQuestions: [],
+      },
+      TEST_JD,
+    );
+    assert.equal(pair.campaignRow.phone_number, "+919876543210");
+    assert.equal(pair.campaignRow.paper_flags, "bengaluru_onsite:unknown");
+    assert.equal(pair.rosterRow.verdict, "UNSCREENED");
+  });
+});

@@ -1,0 +1,236 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import type { LanguageMode } from "../src/lib/types";
+
+type PromptsModule = typeof import("../src/lib/prompts");
+type SampleFixtureModule = typeof import("../src/lib/sample-fixture");
+
+const {
+  buildClosingLine,
+  buildEmptyAudioRetryLine,
+  buildJdCompilerMessages,
+  buildOpeningLine,
+  buildPrismScorecardQuestions,
+  buildPrismStageGateQuestions,
+  buildResumeExtractionMessages,
+  buildStage1SystemPrompt,
+  buildStage1TurnDirective,
+  buildStage2IsolatedSystemPrompt,
+  sanitizeSpokenReply,
+} = (await import(new URL("../src/lib/prompts.ts", import.meta.url).href)) as PromptsModule;
+
+const {
+  matchSampleCandidateByFileName,
+  matchSampleCompiledJd,
+  SAMPLE_CANDIDATES,
+  SAMPLE_COMPILED_JD,
+  SAMPLE_JD_TEXT,
+} = (await import(
+  new URL("../src/lib/sample-fixture.ts", import.meta.url).href
+)) as SampleFixtureModule;
+
+const ALL_LANGUAGES: LanguageMode[] = ["hinglish", "en-IN", "hi-IN", "ta-IN", "kn-IN"];
+
+describe("prompts natural-voice invariants", () => {
+  it("builds closing lines with zero questions and builds structured JD compiler messages", () => {
+    for (const lang of ALL_LANGUAGES) {
+      const closing = buildClosingLine({ language: lang, honorific: "sir", fromStage2: true });
+      assert.equal(closing.includes("?"), false, `${lang} closing line must not ask a question`);
+      assert.equal(closing.includes("—"), false, `${lang} closing line must not contain em-dash`);
+    }
+    const jdMsgs = buildJdCompilerMessages(SAMPLE_JD_TEXT);
+    assert.equal(jdMsgs.length, 2);
+    assert.match(jdMsgs[0].content, /stage2Type/);
+    assert.match(jdMsgs[1].content, /Inside Sales Associate/);
+  });
+
+  it("never uses example sentences ('e.g.') or em-dashes in spoken openers or voice prompts", () => {
+    for (const lang of ALL_LANGUAGES) {
+      const opener = buildOpeningLine({
+        candidateName: "Aarav Sharma",
+        spokenName: "आरव",
+        roleTitle: "Inside Sales Associate",
+        language: lang,
+      });
+      assert.equal(opener.includes("—"), false, `${lang} opener must not contain em-dash`);
+      assert.equal(/\b(ai|bot|automated)\b/i.test(opener), false, `${lang} opener must not self-announce AI`);
+      assert.ok(opener.endsWith("?"), `${lang} opener should end with question mark`);
+
+      const stage1 = buildStage1SystemPrompt({
+        compiledJd: SAMPLE_COMPILED_JD,
+        candidateName: "Aarav Sharma",
+        honorific: "ji",
+        spokenExperienceText: "2 years",
+        flags: SAMPLE_CANDIDATES[0].flags,
+        probeQuestions: SAMPLE_CANDIDATES[0].probeQuestions,
+        language: lang,
+        turnCount: 1,
+        maxTurns: 8,
+      });
+      assert.equal(/e\.g\./i.test(stage1), false, `${lang} Stage 1 prompt must not contain 'e.g.'`);
+    }
+  });
+
+  it("enforces Devanagari+Latin Hinglish rules, Bengaluru Kannada map, and spoken Tamil map", () => {
+    const hinglish = buildStage1SystemPrompt({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir",
+      spokenExperienceText: "2 years",
+      flags: [],
+      probeQuestions: [],
+      language: "hinglish",
+      turnCount: 1,
+      maxTurns: 8,
+    });
+    assert.match(hinglish, /Devanagari/);
+    assert.match(hinglish, /बोल रही हूँ/);
+    assert.match(hinglish, /सहायता/);
+    assert.match(hinglish, /LONE HELLO RULE/);
+
+    const kannada = buildStage1SystemPrompt({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir",
+      spokenExperienceText: "2 years",
+      flags: [],
+      probeQuestions: [],
+      language: "kn-IN",
+      turnCount: 1,
+      maxTurns: 8,
+    });
+    assert.match(kannada, /ಆಡುಭಾಷೆ/);
+    assert.match(kannada, /ಮಾಡ್ತೀನಿ/);
+    assert.match(kannada, /ಬೇಕಾ/);
+    assert.match(kannada, /NO JD TRANSLATION/);
+
+    const tamil = buildStage1SystemPrompt({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir",
+      spokenExperienceText: "2 years",
+      flags: [],
+      probeQuestions: [],
+      language: "ta-IN",
+      turnCount: 1,
+      maxTurns: 8,
+    });
+    assert.match(tamil, /பேச்சுத் தமிழ்/);
+    assert.match(tamil, /-றேன்/);
+    assert.match(tamil, /வேணுமா/);
+    assert.match(tamil, /NO JD TRANSLATION/);
+  });
+
+  it("keeps Stage 2 prompt strictly isolated from Stage 1 resume flags and probes", () => {
+    const stage2 = buildStage2IsolatedSystemPrompt({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir",
+      stage2Type: "roleplay",
+      language: "hinglish",
+      stage2TurnsSoFar: 0,
+      isTransitionTurn: false,
+    });
+    assert.match(stage2, /No Stage 1 instructions are attached/);
+    assert.match(stage2, /turns 1 or 2/i);
+    assert.equal(stage2.includes("PRIORITY PROBE QUEUE"), false);
+    assert.equal(stage2.includes("CRITERIA STATUS"), false);
+    assert.equal(/e\.g\./i.test(stage2), false);
+  });
+
+  it("injects IST date into resume extraction and matches 0-credit sample fixtures", () => {
+    const msgs = buildResumeExtractionMessages({
+      compiledJd: SAMPLE_COMPILED_JD,
+      resumeText: "Worked from Mar 2024 - Present",
+      istDate: "25 December 2026",
+    });
+    assert.match(msgs[0].content, /TODAY'S DATE IS 25 December 2026/);
+    assert.match(msgs[0].content, /"true", "false", "unknown"/);
+
+    assert.ok(matchSampleCompiledJd(SAMPLE_JD_TEXT));
+    assert.equal(matchSampleCompiledJd("Random unrelated JD"), null);
+    assert.equal(matchSampleCandidateByFileName("Aarav_Sharma_Inside_Sales_CV.pdf")?.name, "Aarav Sharma");
+    assert.equal(matchSampleCandidateByFileName("unknown.pdf"), null);
+  });
+
+  it("builds valid Prism stage-gate and scorecard question schemas", () => {
+    const gate = buildPrismStageGateQuestions(true);
+    assert.equal(gate.ready_for_stage2.type, "noul");
+    assert.equal(gate.stage_route.type, "choice");
+    assert.equal(gate.off_topic_guard.type, "noul");
+    assert.equal(gate.resume_contradiction.type, "noul");
+    assert.equal(gate.prompt_injection.type, "noul");
+    assert.equal(gate.answer_clarity.type, "score");
+
+    const sc = buildPrismScorecardQuestions(true);
+    assert.equal(sc.role_fit.type, "score");
+    assert.equal(sc.communication.type, "score");
+    assert.equal(sc.applied_round.type, "score");
+  });
+
+  it("keeps Stage 1 system prompt byte-for-byte immutable across turns for 105B KV caching", () => {
+    const base = {
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir" as const,
+      spokenExperienceText: "2 years",
+      flags: SAMPLE_CANDIDATES[0].flags,
+      probeQuestions: SAMPLE_CANDIDATES[0].probeQuestions,
+      facts: SAMPLE_CANDIDATES[0].facts,
+      language: "hinglish" as const,
+    };
+    const turn1 = buildStage1SystemPrompt({ ...base, turnCount: 1, maxTurns: 8 });
+    const turn5 = buildStage1SystemPrompt({ ...base, turnCount: 5, maxTurns: 8 });
+    assert.equal(turn1, turn5);
+
+    assert.equal(buildStage1TurnDirective({}), null);
+    assert.match(buildStage1TurnDirective({ promptInjectionDetected: true }) ?? "", /override|redirect/i);
+
+    for (const lang of ALL_LANGUAGES) {
+      const retry = buildEmptyAudioRetryLine(lang);
+      assert.ok(retry.endsWith("?"));
+      assert.equal(retry.includes("—"), false);
+    }
+  });
+
+  it("enforces single-question Stage 1 trim and strips stock praise and meta-intros", () => {
+    const stage1Prompt = buildStage1SystemPrompt({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir",
+      spokenExperienceText: "2 years",
+      flags: SAMPLE_CANDIDATES[0].flags,
+      probeQuestions: SAMPLE_CANDIDATES[0].probeQuestions,
+      language: "en-IN",
+    });
+    assert.match(stage1Prompt, /NO META-INTROS OR STACKED QUESTIONS/);
+    assert.match(stage1Prompt, /"Good"/);
+    assert.match(stage1Prompt, /"Nice"/);
+    assert.match(stage1Prompt, /"Great"/);
+
+    // Exact live regression capture
+    const leaked =
+      "Good, sir. I will ask a few quick questions. First, how did you track follow-ups? And how did you handle a tough price objection?";
+    const trimmed = sanitizeSpokenReply(leaked, { singleQuestion: true });
+    assert.equal(trimmed, "How did you track follow-ups?");
+    assert.equal((trimmed.match(/\?/g) ?? []).length, 1);
+
+    // Stock praise + Hinglish double question
+    const hinglishDouble =
+      "Great, ji. क्या आप Bengaluru office में काम कर सकते हैं? और Saturday shift में कोई problem तो नहीं?";
+    assert.equal(
+      sanitizeSpokenReply(hinglishDouble, { singleQuestion: true }),
+      "क्या आप Bengaluru office में काम कर सकते हैं?",
+    );
+
+    // Must not mangle non-praise phrases like "Good morning"
+    assert.equal(
+      sanitizeSpokenReply("Good morning, sir. Are you available now?", { singleQuestion: true }),
+      "Good morning, sir. Are you available now?",
+    );
+
+    // Stage 2 (singleQuestion: false) keeps multi-question character lines intact
+    const stage2Line = "Wait, who is calling? Why is it 999 rupees?";
+    assert.equal(sanitizeSpokenReply(stage2Line, { singleQuestion: false }), stage2Line);
+  });
+});
