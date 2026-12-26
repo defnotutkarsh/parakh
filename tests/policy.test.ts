@@ -209,22 +209,40 @@ describe("computeDeterministicVerdict", () => {
     { role: "candidate", text: "Ji bilkul, aapka billing time daily 1 hour bachega.", stage: 2, turnNumber: 2 },
   ];
 
-  it("forces HOLD when fewer than 2 substantive candidate turns exist", () => {
-    const shortTranscript: TranscriptTurn[] = [
+  it("forces HOLD when fewer than 2 substantive candidate turns exist and blocks bare-hello bypass", () => {
+    const bareHelloTranscript: TranscriptTurn[] = [
       { role: "interviewer", text: "Hello!", stage: 1, turnNumber: 0 },
       { role: "candidate", text: "Hello?", stage: 1, turnNumber: 1 },
+      { role: "interviewer", text: "Yes, I am here. Are you available?", stage: 1, turnNumber: 1 },
+      { role: "candidate", text: "Can you hear me?", stage: 1, turnNumber: 2 },
+      { role: "candidate", text: "Hmm", stage: 1, turnNumber: 3 },
     ];
-    const out = computeDeterministicVerdict({
+    const helloOut = computeDeterministicVerdict({
       flags: fullFlagsPass,
       scores: { roleFit: 95, communication: 95, appliedRound: 95 },
-      transcript: shortTranscript,
+      transcript: bareHelloTranscript,
       stage2Enabled: true,
       stageReached: 2,
     });
-    assert.equal(out.verdict, "HOLD");
-    assert.equal(out.shortCallGuardTriggered, true);
-    assert.equal(out.candidateTurns, 1);
-    assert.equal(out.candidateStatus, "Hold");
+    assert.equal(helloOut.verdict, "HOLD");
+    assert.equal(helloOut.shortCallGuardTriggered, true);
+    assert.equal(helloOut.candidateTurns, 0);
+    assert.equal(helloOut.candidateStatus, "Hold");
+
+    const oneRealTurn: TranscriptTurn[] = [
+      { role: "interviewer", text: "Hello!", stage: 1, turnNumber: 0 },
+      { role: "candidate", text: "I have two years outbound calling experience.", stage: 1, turnNumber: 1 },
+    ];
+    const oneOut = computeDeterministicVerdict({
+      flags: fullFlagsPass,
+      scores: { roleFit: 95, communication: 95, appliedRound: 95 },
+      transcript: oneRealTurn,
+      stage2Enabled: true,
+      stageReached: 2,
+    });
+    assert.equal(oneOut.verdict, "HOLD");
+    assert.equal(oneOut.shortCallGuardTriggered, true);
+    assert.equal(oneOut.candidateTurns, 1);
   });
 
   it("returns SHORTLIST when all required criteria pass, Stage 2 reached, and Prism scores pass", () => {
@@ -353,9 +371,13 @@ describe("campaign retry, validation & dual CSV helpers", () => {
     assert.equal(summary.unknownRequiredCount, 1);
   });
 
-  it("neutralizes spreadsheet formula prefixes and builds machine/human dual rows", () => {
+  it("neutralizes spreadsheet formula prefixes while preserving E.164 phone numbers", () => {
     assert.equal(escapeFormulaSafeCsvCell("=SUM(A1:A2)"), "'=SUM(A1:A2)");
-    assert.equal(escapeFormulaSafeCsvCell("+919876543210"), "'+919876543210");
+    assert.equal(escapeFormulaSafeCsvCell("+1+1"), "'+1+1");
+    assert.equal(escapeFormulaSafeCsvCell("-cmd"), "'-cmd");
+    assert.equal(escapeFormulaSafeCsvCell("@evil"), "'@evil");
+    // Valid E.164 phone strings MUST NOT receive a leading apostrophe
+    assert.equal(escapeFormulaSafeCsvCell("+919876543210"), "+919876543210");
     assert.equal(escapeFormulaSafeCsvCell('Hello, "World"'), '"Hello, ""World"""');
 
     const pair = buildDualCampaignRows(

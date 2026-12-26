@@ -399,3 +399,160 @@ export function validateCampaignRoster(
     candidateWarnings,
   };
 }
+
+function scorecardVerdictRank(candidate: CandidateRecord): number {
+  if (
+    candidate.status === "Shortlisted" ||
+    candidate.scorecard?.verdict === "SHORTLIST"
+  ) {
+    return 3;
+  }
+  if (
+    candidate.status === "Hold" ||
+    candidate.status === "Screened" ||
+    candidate.scorecard?.verdict === "HOLD"
+  ) {
+    return 2;
+  }
+  if (
+    candidate.status === "Reject" ||
+    candidate.scorecard?.verdict === "REJECT"
+  ) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * Deduplicates campaign candidates using the exact phone (last 10 digits) and
+ * trimmed lowercase name matching rules from `validateCampaignRoster`.
+ * Uses connected-component grouping so chained phone/name duplicates resolve to one winner.
+ */
+export function dedupeCampaignCandidates(candidates: CandidateRecord[]): {
+  candidates: CandidateRecord[];
+  removedCount: number;
+  removedIds: string[];
+  replacementMap: Record<string, string>;
+} {
+  const n = candidates.length;
+  if (n <= 1) {
+    return {
+      candidates: [...candidates],
+      removedCount: 0,
+      removedIds: [],
+      replacementMap: {},
+    };
+  }
+
+  const parent = Array.from({ length: n }, (_, i) => i);
+  const find = (x: number): number => {
+    let root = x;
+    while (parent[root] !== root) {
+      root = parent[root];
+    }
+    let curr = x;
+    while (parent[curr] !== root) {
+      const next = parent[curr];
+      parent[curr] = root;
+      curr = next;
+    }
+    return root;
+  };
+  const union = (a: number, b: number) => {
+    const ra = find(a);
+    const rb = find(b);
+    if (ra !== rb) {
+      if (ra < rb) parent[rb] = ra;
+      else parent[ra] = rb;
+    }
+  };
+
+  const firstByPhone = new Map<string, number>();
+  const firstByName = new Map<string, number>();
+
+  for (let i = 0; i < n; i += 1) {
+    const c = candidates[i];
+    const digits = normalizePhoneDigits(c.phone || "");
+    if (digits.length === 10) {
+      const prev = firstByPhone.get(digits);
+      if (prev !== undefined) {
+        union(prev, i);
+      } else {
+        firstByPhone.set(digits, i);
+      }
+    }
+
+    const normName = c.name.trim().toLowerCase();
+    if (normName) {
+      const prev = firstByName.get(normName);
+      if (prev !== undefined) {
+        union(prev, i);
+      } else {
+        firstByName.set(normName, i);
+      }
+    }
+  }
+
+  const groups = new Map<number, number[]>();
+  for (let i = 0; i < n; i += 1) {
+    const root = find(i);
+    const list = groups.get(root);
+    if (list) {
+      list.push(i);
+    } else {
+      groups.set(root, [i]);
+    }
+  }
+
+  const winnerIndices = new Set<number>();
+  const removedIds: string[] = [];
+  const replacementMap: Record<string, string> = {};
+
+  for (const indices of groups.values()) {
+    if (indices.length === 1) {
+      winnerIndices.add(indices[0]);
+      continue;
+    }
+
+    const sorted = [...indices].sort((aIdx, bIdx) => {
+      const a = candidates[aIdx];
+      const b = candidates[bIdx];
+      const aHasScore = Boolean(a.scorecard);
+      const bHasScore = Boolean(b.scorecard);
+      if (aHasScore !== bHasScore) {
+        return aHasScore ? -1 : 1;
+      }
+      if (aHasScore && bHasScore) {
+        const aTurns = a.scorecard?.candidateTurns ?? 0;
+        const bTurns = b.scorecard?.candidateTurns ?? 0;
+        if (aTurns !== bTurns) {
+          return bTurns - aTurns;
+        }
+        const aRank = scorecardVerdictRank(a);
+        const bRank = scorecardVerdictRank(b);
+        if (aRank !== bRank) {
+          return bRank - aRank;
+        }
+      }
+      return aIdx - bIdx;
+    });
+
+    const winnerIdx = sorted[0];
+    const winnerId = candidates[winnerIdx].id;
+    winnerIndices.add(winnerIdx);
+
+    for (let k = 1; k < sorted.length; k += 1) {
+      const loserId = candidates[sorted[k]].id;
+      removedIds.push(loserId);
+      replacementMap[loserId] = winnerId;
+    }
+  }
+
+  const surviving = candidates.filter((_, idx) => winnerIndices.has(idx));
+  return {
+    candidates: surviving,
+    removedCount: removedIds.length,
+    removedIds,
+    replacementMap,
+  };
+}

@@ -34,6 +34,7 @@ export interface CandidateRosterProps {
   onUploadFiles: (files: File[]) => void;
   onRemoveCandidate: (id: string) => void;
   onOpenByok: () => void;
+  onDedupe?: () => void;
 }
 
 const STATUS_STAMP: Record<CandidateStatus, { dot: string; text: string }> = {
@@ -75,6 +76,7 @@ export function CandidateRoster({
   onUploadFiles,
   onRemoveCandidate,
   onOpenByok,
+  onDedupe,
 }: CandidateRosterProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -149,7 +151,7 @@ export function CandidateRoster({
                   : "Compile a JD first to parse resumes"}
             </p>
             <p className="font-mono text-[10px] text-[#5C5954] mt-0.5 leading-snug truncate">
-              PDF, PNG, JPG, TXT · ≤4 MB · SHA-256 cached
+              PDF, PNG, JPG, TXT · ≤4 MB · Auto-cached
             </p>
           </div>
         </button>
@@ -187,14 +189,27 @@ export function CandidateRoster({
 
       {/* Pre-Campaign Hygiene Validator Strip */}
       {candidates.length > 0 && !validation.valid && (
-        <div className="flex items-center gap-2 border-y border-[#F5D0B5] bg-[#FFF1E6]/70 -mx-4 sm:-mx-5 px-4 sm:px-5 py-1.5 text-[11px] text-[#B84700]">
-          <AlertTriangle
-            className="w-3.5 h-3.5 stroke-[#E85D04] shrink-0"
-            aria-hidden="true"
-          />
-          <span className="font-mono text-[10px] truncate">
-            QUEUE CHECK: {validation.warnings.join(" · ")}
-          </span>
+        <div className="flex items-center justify-between gap-2 border-y border-[#F5D0B5] bg-[#FFF1E6]/70 -mx-4 sm:-mx-5 px-4 sm:px-5 py-1.5 text-[11px] text-[#B84700]">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle
+              className="w-3.5 h-3.5 stroke-[#E85D04] shrink-0"
+              aria-hidden="true"
+            />
+            <span className="font-mono text-[10px] truncate">
+              QUEUE CHECK: {validation.warnings.join(" · ")}
+            </span>
+          </div>
+          {(validation.duplicatePhoneCount > 0 ||
+            validation.duplicateNameCount > 0) &&
+            onDedupe && (
+              <button
+                type="button"
+                onClick={onDedupe}
+                className="rounded-[3px] border border-[#E85D04]/60 bg-[#FFFFFF] px-2 py-0.5 font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#B84700] hover:border-[#141413] hover:text-[#141413] shrink-0 cursor-pointer transition-colors duration-150"
+              >
+                Dedupe
+              </button>
+            )}
         </div>
       )}
 
@@ -221,6 +236,9 @@ export function CandidateRoster({
               const stamp = STATUS_STAMP[candidate.status];
               const counts = summarizeFlagCounts(candidate);
               const rowWarnings = validation.candidateWarnings[candidate.id];
+              const hasDuplicateWarning = Boolean(
+                rowWarnings?.some((w) => /duplicate/i.test(w)),
+              );
               const subtitleParts: string[] = [];
               if (candidate.facts?.currentOrLastRole) {
                 subtitleParts.push(candidate.facts.currentOrLastRole);
@@ -229,6 +247,15 @@ export function CandidateRoster({
               }
               if (candidate.facts?.location) {
                 subtitleParts.push(candidate.facts.location);
+              }
+              if (hasDuplicateWarning) {
+                if (candidate.scorecard) {
+                  subtitleParts.push("Screened");
+                } else if (candidate.facts?.currentOrLastRole) {
+                  subtitleParts.push(candidate.fileName);
+                } else {
+                  subtitleParts.push("Unscreened");
+                }
               }
 
               return (
@@ -312,7 +339,7 @@ export function CandidateRoster({
                     onClick={() => onRemoveCandidate(candidate.id)}
                     aria-label={`Remove ${candidate.name} from roster`}
                     title="Remove candidate"
-                    className="px-2.5 sm:px-3 text-[#5C5954]/45 hover:text-[#A61B1B] opacity-70 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity duration-150 shrink-0 cursor-pointer"
+                    className="px-2.5 sm:px-3 text-[#5C5954]/45 hover:text-[#A61B1B] opacity-50 sm:opacity-40 sm:group-hover:opacity-100 hover:opacity-100 focus:opacity-100 transition-opacity duration-150 shrink-0 cursor-pointer"
                   >
                     <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>

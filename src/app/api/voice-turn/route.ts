@@ -1,5 +1,6 @@
 import {
   chooseHonorific,
+  countCandidateTurns,
   sanitizeValue,
   spokenExperience,
 } from "@/lib/policy";
@@ -12,12 +13,14 @@ import {
   buildStage1SystemPrompt,
   buildStage1TurnDirective,
   buildStage2IsolatedSystemPrompt,
+  buildStage2TurnDirective,
   sanitizeSpokenReply,
 } from "@/lib/prompts";
 import {
   checkRequestRateLimit,
   checkSessionTurnCap,
   getMaxTurnsForSession,
+  isSpeakableText,
 } from "@/lib/ratelimit";
 import {
   createErrorResponse,
@@ -428,122 +431,15 @@ export async function POST(request: Request) {
       return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
     }
 
-    // 4. Sarvam Prism Stage Gate & Guardrails (~150ms System-1 decision)
-    const prismRes = await sarvamPrism({
-      state: buildPrismStageGateState({
-        compiledJd: state.compiledJd,
-        flags: state.candidate.flags,
-        probeQuestions: state.candidate.probeQuestions,
-        stage: state.stage,
-        turnCount: nextTurnCount,
-        transcript: updatedTranscript,
-      }),
-      questions: buildPrismStageGateQuestions(stage2Enabled),
-      apiKey: byokHeader,
-    });
-
-    const answers = prismRes.data.answers;
-    const readyScore = getNoulScore(answers.ready_for_stage2);
-    const offTopicScore = getNoulScore(answers.off_topic_guard);
-    const resumeContradictionScore = getNoulScore(answers.resume_contradiction);
-    const promptInjectionScore = getNoulScore(answers.prompt_injection);
-    const routeAnswer = answers.stage_route;
-    const stageRoute = parseStageRoute(
-      routeAnswer?.type === "choice" ? routeAnswer.choice : "probe_more",
-    );
-    const routeConfidence = prismConfidenceFloat(routeAnswer);
-    const routeProbabilities =
-      routeAnswer?.type === "choice" ? routeAnswer.probabilities : undefined;
-    const answerClarityPct = prismScoreToPct(answers.answer_clarity, 5);
-
-    const prismGate: PrismGateSnapshot = {
-      readyForStage2: stage2Enabled && (stageRoute === "start_stage2" || readyScore >= 0.65),
-      readyScore,
-      stageRoute,
-      offTopic: offTopicScore >= 0.65,
-      offTopicScore,
-      answerClarityPct,
-      confidence: routeConfidence,
-      resumeContradiction: resumeContradictionScore >= 0.65,
-      resumeContradictionScore,
-      promptInjection: promptInjectionScore >= 0.65,
-      promptInjectionScore,
-      ...(routeProbabilities ? { routeProbabilities } : {}),
-    };
-
-    // Determine stage transition or clean wrap-up
-    let nextStage: InterviewStage = state.stage;
-    let stageTransitioned = false;
-    let shouldWrapUp = false;
-
+    // 4 & 5. Prism Stage Gate + Sarvam 105B Reply
+    // Optimization: On Stage 1 Turn 1 and Stage 2 Turns 1-2, routing cannot yet transition
+    // or wrap up, so run Prism + 105B concurrently via Promise.all (~180ms saved, 0 wasted tokens).
     const stage2CandidateTurns = updatedTranscript.filter(
       (t) => t.stage === 2 && t.role === "candidate",
     ).length;
+    const substantiveTurns = countCandidateTurns(updatedTranscript);
 
-    if (state.stage === 1) {
-      if (stageRoute === "wrap_up" && routeConfidence >= 0.78 && nextTurnCount >= 2) {
-        shouldWrapUp = true;
-      } else if (stage2Enabled) {
-        const prismWantsStage2 =
-          (stageRoute === "start_stage2" || readyScore >= 0.65) && nextTurnCount >= 2;
-        const budgetRequiresStage2 = nextTurnCount >= Math.min(4, Math.max(2, maxTurns - 3));
-        if (prismWantsStage2 || budgetRequiresStage2) {
-          nextStage = 2;
-          stageTransitioned = true;
-        }
-      }
-    } else if (
-      stageRoute === "wrap_up" &&
-      routeConfidence >= 0.78 &&
-      stage2CandidateTurns >= 3
-    ) {
-      shouldWrapUp = true;
-    }
-
-    if (shouldWrapUp) {
-      const closingText = buildClosingLine({
-        language,
-        honorific,
-        fromStage2: state.stage === 2,
-      });
-      const tts = await sarvamTts({
-        text: closingText,
-        language,
-        apiKey: byokHeader,
-      });
-      const payload: VoiceTurnResponse = {
-        mode: "turn",
-        candidateTranscript,
-        detectedLanguage,
-        emptyAudio: false,
-        interviewerText: closingText,
-        audioBase64: tts.data.audioBase64,
-        audioMimeType: tts.data.audioMimeType,
-        speaker: tts.data.speaker,
-        stage: state.stage,
-        stageTransitioned: false,
-        stage2Type,
-        turnCount: nextTurnCount,
-        maxTurns,
-        isCallComplete: true,
-        completionReason: "wrap_up",
-        prismGate,
-        latency: {
-          ...(saarasMs !== undefined ? { saarasMs } : {}),
-          prismMs: prismRes.latencyMs,
-          bulbulMs: tts.latencyMs,
-          totalMs: Math.round(performance.now() - t0),
-        },
-        byokUsed: isByok,
-      };
-      return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
-    }
-
-    // 5. Generate spoken reply with Sarvam 105B
-    // Stage 1 keeps an immutable system prefix for KV prefix caching (₹10 -> ₹0.25/1M).
-    // Stage 2 switches to a completely isolated prompt with zero Stage 1 bleed.
-    let messages: ChatMessage[];
-    if (nextStage === 1) {
+    const buildStage1Messages = (directive: string | null): ChatMessage[] => {
       const immutableStage1System = buildStage1SystemPrompt({
         compiledJd: state.compiledJd,
         candidateName: state.candidate.name,
@@ -557,52 +453,250 @@ export async function POST(request: Request) {
         language,
       });
       const history = buildConversationMessages(updatedTranscript, 1);
-      messages = [{ role: "system", content: immutableStage1System }, ...history];
-
-      const trailingDirective = buildStage1TurnDirective({
-        offTopicDetected: prismGate.offTopic,
-        promptInjectionDetected: prismGate.promptInjection,
-        resumeContradictionDetected: prismGate.resumeContradiction,
-      });
-      if (trailingDirective) {
-        messages.push({ role: "system", content: trailingDirective });
+      const msgs: ChatMessage[] = [{ role: "system", content: immutableStage1System }, ...history];
+      if (directive) {
+        msgs.push({ role: "system", content: directive });
       }
-    } else {
-      const isolatedStage2System = buildStage2IsolatedSystemPrompt({
+      return msgs;
+    };
+
+    const buildStage2Messages = (params: {
+      isTransition: boolean;
+      turnsSoFar: number;
+      offTopic?: boolean;
+      promptInjection?: boolean;
+    }): ChatMessage[] => {
+      const immutableStage2System = buildStage2IsolatedSystemPrompt({
         compiledJd: state.compiledJd,
         candidateName: state.candidate.name,
         honorific,
         stage2Type,
         language,
-        stage2TurnsSoFar: stageTransitioned ? 0 : Math.max(0, stage2CandidateTurns - 1),
-        isTransitionTurn: stageTransitioned,
-        isClosingTurn: false,
       });
-      if (stageTransitioned) {
-        messages = [
-          { role: "system", content: isolatedStage2System },
+      const directive = buildStage2TurnDirective({
+        stage2Type,
+        stage2TurnsSoFar: params.turnsSoFar,
+        isTransitionTurn: params.isTransition,
+        isClosingTurn: false,
+        offTopicDetected: params.offTopic,
+        promptInjectionDetected: params.promptInjection,
+      });
+      if (params.isTransition) {
+        return [
+          { role: "system", content: immutableStage2System },
           {
             role: "user",
             content:
+              directive ??
               "Stage 1 is complete. Deliver ONLY the brief Stage 2 setup now and ask if the candidate is ready.",
           },
         ];
-      } else {
-        const stage2History = buildConversationMessages(updatedTranscript, 2);
-        messages = [{ role: "system", content: isolatedStage2System }, ...stage2History];
       }
+      const stage2History = buildConversationMessages(updatedTranscript, 2);
+      const msgs: ChatMessage[] = [
+        { role: "system", content: immutableStage2System },
+        ...stage2History,
+      ];
+      if (directive) {
+        msgs.push({ role: "system", content: directive });
+      }
+      return msgs;
+    };
+
+    const parsePrismSnapshot = (
+      answers: Record<string, PrismAnswer>,
+      allowReadyFlag: boolean,
+    ): {
+      prismGate: PrismGateSnapshot;
+      stageRoute: PrismStageRoute;
+      routeConfidence: number;
+      readyScore: number;
+    } => {
+      const readyScore = getNoulScore(answers.ready_for_stage2);
+      const offTopicScore = getNoulScore(answers.off_topic_guard);
+      const resumeContradictionScore = getNoulScore(answers.resume_contradiction);
+      const promptInjectionScore = getNoulScore(answers.prompt_injection);
+      const routeAnswer = answers.stage_route;
+      const stageRoute = parseStageRoute(
+        routeAnswer?.type === "choice" ? routeAnswer.choice : "probe_more",
+      );
+      const routeConfidence = prismConfidenceFloat(routeAnswer);
+      const routeProbabilities =
+        routeAnswer?.type === "choice" ? routeAnswer.probabilities : undefined;
+      const answerClarityPct = prismScoreToPct(answers.answer_clarity, 5);
+
+      const prismGate: PrismGateSnapshot = {
+        readyForStage2:
+          allowReadyFlag &&
+          stage2Enabled &&
+          (stageRoute === "start_stage2" || readyScore >= 0.65),
+        readyScore,
+        stageRoute,
+        offTopic: offTopicScore >= 0.65,
+        offTopicScore,
+        answerClarityPct,
+        confidence: routeConfidence,
+        resumeContradiction: resumeContradictionScore >= 0.65,
+        resumeContradictionScore,
+        promptInjection: promptInjectionScore >= 0.65,
+        promptInjectionScore,
+        ...(routeProbabilities ? { routeProbabilities } : {}),
+      };
+
+      return { prismGate, stageRoute, routeConfidence, readyScore };
+    };
+
+    const prismRequestParams = {
+      state: buildPrismStageGateState({
+        compiledJd: state.compiledJd,
+        flags: state.candidate.flags,
+        probeQuestions: state.candidate.probeQuestions,
+        stage: state.stage,
+        turnCount: nextTurnCount,
+        transcript: updatedTranscript,
+      }),
+      questions: buildPrismStageGateQuestions(stage2Enabled),
+      apiKey: byokHeader,
+    };
+
+    const canRunParallelStage1Turn1 = state.stage === 1 && nextTurnCount === 1;
+    const canRunParallelStage2Early = state.stage === 2 && stage2CandidateTurns <= 2;
+
+    let nextStage: InterviewStage = state.stage;
+    let stageTransitioned = false;
+    let prismGate: PrismGateSnapshot;
+    let prismMs: number;
+    let chatRes: Awaited<ReturnType<typeof sarvamChat>>;
+
+    if (canRunParallelStage1Turn1 || canRunParallelStage2Early) {
+      const parallelMessages = canRunParallelStage1Turn1
+        ? buildStage1Messages(null)
+        : buildStage2Messages({
+            isTransition: false,
+            turnsSoFar: Math.max(0, stage2CandidateTurns - 1),
+          });
+
+      const [prismRes, parallelChatRes] = await Promise.all([
+        sarvamPrism(prismRequestParams),
+        sarvamChat({
+          messages: parallelMessages,
+          temperature: state.stage === 2 ? 0.35 : 0.25,
+          maxTokens: state.stage === 2 ? 140 : 120,
+          apiKey: byokHeader,
+        }),
+      ]);
+
+      const parsedPrism = parsePrismSnapshot(
+        prismRes.data.answers,
+        !canRunParallelStage1Turn1 && substantiveTurns >= 1,
+      );
+      prismGate = parsedPrism.prismGate;
+      prismMs = prismRes.latencyMs;
+      chatRes = parallelChatRes;
+    } else {
+      const prismRes = await sarvamPrism(prismRequestParams);
+      prismMs = prismRes.latencyMs;
+      const canEnterStage2Now = nextTurnCount >= 2 && substantiveTurns >= 1;
+      const parsedPrism = parsePrismSnapshot(prismRes.data.answers, canEnterStage2Now);
+      prismGate = parsedPrism.prismGate;
+
+      let shouldWrapUp = false;
+
+      if (state.stage === 1) {
+        if (
+          parsedPrism.stageRoute === "wrap_up" &&
+          parsedPrism.routeConfidence >= 0.78 &&
+          nextTurnCount >= 2 &&
+          substantiveTurns >= 1
+        ) {
+          shouldWrapUp = true;
+        } else if (stage2Enabled && canEnterStage2Now) {
+          const prismWantsStage2 =
+            parsedPrism.stageRoute === "start_stage2" || parsedPrism.readyScore >= 0.65;
+          const budgetRequiresStage2 = nextTurnCount >= Math.min(4, Math.max(2, maxTurns - 3));
+          if (prismWantsStage2 || budgetRequiresStage2) {
+            nextStage = 2;
+            stageTransitioned = true;
+          }
+        }
+      } else if (
+        parsedPrism.stageRoute === "wrap_up" &&
+        parsedPrism.routeConfidence >= 0.78 &&
+        stage2CandidateTurns >= 3
+      ) {
+        shouldWrapUp = true;
+      }
+
+      if (shouldWrapUp) {
+        const closingText = buildClosingLine({
+          language,
+          honorific,
+          fromStage2: state.stage === 2,
+        });
+        const tts = await sarvamTts({
+          text: closingText,
+          language,
+          apiKey: byokHeader,
+        });
+        const payload: VoiceTurnResponse = {
+          mode: "turn",
+          candidateTranscript,
+          detectedLanguage,
+          emptyAudio: false,
+          interviewerText: closingText,
+          audioBase64: tts.data.audioBase64,
+          audioMimeType: tts.data.audioMimeType,
+          speaker: tts.data.speaker,
+          stage: state.stage,
+          stageTransitioned: false,
+          stage2Type,
+          turnCount: nextTurnCount,
+          maxTurns,
+          isCallComplete: true,
+          completionReason: "wrap_up",
+          prismGate,
+          latency: {
+            ...(saarasMs !== undefined ? { saarasMs } : {}),
+            prismMs,
+            bulbulMs: tts.latencyMs,
+            totalMs: Math.round(performance.now() - t0),
+          },
+          byokUsed: isByok,
+        };
+        return Response.json(payload, { headers: { "Cache-Control": "no-store" } });
+      }
+
+      const messages =
+        nextStage === 1
+          ? buildStage1Messages(
+              buildStage1TurnDirective({
+                offTopicDetected: prismGate.offTopic,
+                promptInjectionDetected: prismGate.promptInjection,
+                resumeContradictionDetected: prismGate.resumeContradiction,
+              }),
+            )
+          : buildStage2Messages({
+              isTransition: stageTransitioned,
+              turnsSoFar: stageTransitioned ? 0 : Math.max(0, stage2CandidateTurns - 1),
+              offTopic: prismGate.offTopic,
+              promptInjection: prismGate.promptInjection,
+            });
+
+      chatRes = await sarvamChat({
+        messages,
+        temperature: nextStage === 2 ? 0.35 : 0.25,
+        maxTokens: nextStage === 2 ? 140 : 120,
+        apiKey: byokHeader,
+      });
     }
 
-    const chatRes = await sarvamChat({
-      messages,
-      temperature: nextStage === 2 ? 0.35 : 0.25,
-      maxTokens: 160,
-      apiKey: byokHeader,
+    const sanitizedReply = sanitizeSpokenReply(chatRes.data.content, {
+      singleQuestion: nextStage === 1,
+      maxChars: nextStage === 1 ? 240 : 280,
     });
-
-    const interviewerText =
-      sanitizeSpokenReply(chatRes.data.content, { singleQuestion: nextStage === 1 }) ||
-      buildEmptyAudioRetryLine(language);
+    const interviewerText = isSpeakableText(sanitizedReply)
+      ? sanitizedReply
+      : buildEmptyAudioRetryLine(language);
 
     // 6. Synthesize interviewer MP3 via Bulbul v4 Flash
     const tts = await sarvamTts({
@@ -613,7 +707,7 @@ export async function POST(request: Request) {
 
     const latency: LatencyBreakdown = {
       ...(saarasMs !== undefined ? { saarasMs } : {}),
-      prismMs: prismRes.latencyMs,
+      prismMs,
       llmMs: chatRes.latencyMs,
       bulbulMs: tts.latencyMs,
       totalMs: Math.round(performance.now() - t0),

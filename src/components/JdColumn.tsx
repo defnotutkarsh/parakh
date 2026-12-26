@@ -106,12 +106,14 @@ export function JdColumn({
     setAddingCriterion(false);
   };
 
-  // Compact collapsed mode (~90px tall) when compiledJd is ready
+  // Compact collapsed mode when compiledJd is ready
   if (!showExpanded && compiledJd) {
     const requiredCount = criteria.filter((c) => c.required).length;
-    const stage2Label = stage2Enabled
-      ? `Stage 2 ${stage2Type === "roleplay" ? "Role-Play" : "Scenario"}`
-      : "Stage 2 Off";
+    const stage2Summary = stage2Enabled
+      ? stage2Type === "roleplay"
+        ? "Role-Play"
+        : "Scenario"
+      : "Probe only";
 
     return (
       <section className="px-4 py-2.5 sm:px-5 border-b border-[#E6E1D8] flex flex-col gap-1.5 bg-[#FAF8F5]">
@@ -142,13 +144,14 @@ export function JdColumn({
             ) : (
               <button
                 type="button"
+                title="Load sample role & resumes (0 API credits)"
                 onClick={() => {
                   setIsExpanded(false);
                   onLoadSample();
                 }}
                 className="text-[11px] font-medium text-[#B84700] hover:underline transition-colors duration-150 cursor-pointer"
               >
-                Load sample (0 cr)
+                Load sample
               </button>
             )}
           </div>
@@ -160,54 +163,58 @@ export function JdColumn({
             {compiledJd.roleTitle}
           </div>
           {lastCompileMeta && (
-            <span className="font-mono text-[9.5px] tabular-nums text-[#5C5954] shrink-0">
+            <span
+              title={
+                lastCompileMeta.cached
+                  ? "0 API credits"
+                  : "Compiled via Sarvam 105B"
+              }
+              className="font-mono text-[9.5px] tabular-nums text-[#5C5954] shrink-0"
+            >
               {lastCompileMeta.cached
-                ? "0 cr · cached"
-                : `105B · ${lastCompileMeta.ms}ms`}
+                ? "Cached"
+                : `Compiled · ${lastCompileMeta.ms}ms`}
             </span>
           )}
         </div>
 
-        {/* Row 3: Criteria/Stage 2 Summary + Inline Stage 2 Toggle */}
+        {/* Row 3: Criteria Summary + Labeled Inline Stage 2 Toggle */}
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10.5px] tabular-nums text-[#5C5954] truncate">
             {String(criteria.length).padStart(2, "0")} criteria ({requiredCount}{" "}
-            req) · {stage2Label}
+            req) · {stage2Summary}
           </span>
 
-          <button
-            type="button"
-            role="switch"
-            aria-checked={stage2Enabled}
-            aria-label="Toggle Applied Round Stage 2"
-            title="Toggle Applied Round Stage 2"
-            onClick={() =>
-              onUpdateCompiledJd((prev) => ({
-                ...prev,
-                stage2Enabled: !prev.stage2Enabled,
-              }))
-            }
-            className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-[4px] border transition-colors duration-150 cursor-pointer ${
-              stage2Enabled
-                ? "bg-[#141413] border-[#141413]"
-                : "bg-[#D6CFC2] border-[#CFC9BE]"
-            }`}
-          >
-            <span
-              className={`inline-block h-3 w-3 rounded-[2px] bg-[#FAF8F5] transition-transform duration-150 ${
-                stage2Enabled ? "translate-x-[16px]" : "translate-x-[2px]"
+          <div className="inline-flex items-center gap-1.5 shrink-0">
+            <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#5C5954]">
+              Stage 2
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={stage2Enabled}
+              aria-label="Toggle Applied Round Stage 2"
+              title="Toggle Applied Round Stage 2"
+              onClick={() =>
+                onUpdateCompiledJd((prev) => ({
+                  ...prev,
+                  stage2Enabled: !prev.stage2Enabled,
+                }))
+              }
+              className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-[4px] border transition-colors duration-150 cursor-pointer ${
+                stage2Enabled
+                  ? "bg-[#141413] border-[#141413]"
+                  : "bg-[#D6CFC2] border-[#CFC9BE]"
               }`}
-            />
-          </button>
-        </div>
-
-        {/* Row 4: Compact 1-Line Keyterms */}
-        {compiledJd.keyterms.length > 0 && (
-          <div className="font-mono text-[9.5px] text-[#5C5954] truncate pt-1 border-t border-[#EFEAE2]">
-            <span className="uppercase tracking-[0.1em] mr-1.5">KEYTERMS</span>
-            {compiledJd.keyterms.slice(0, 5).join(" · ")}
+            >
+              <span
+                className={`inline-block h-3 w-3 rounded-[2px] bg-[#FAF8F5] transition-transform duration-150 ${
+                  stage2Enabled ? "translate-x-[16px]" : "translate-x-[2px]"
+                }`}
+              />
+            </button>
           </div>
-        )}
+        </div>
       </section>
     );
   }
@@ -246,13 +253,14 @@ export function JdColumn({
           ) : (
             <button
               type="button"
+              title="Load sample role & resumes (0 API credits)"
               onClick={() => {
                 setIsExpanded(false);
                 onLoadSample();
               }}
               className="text-[11px] font-medium text-[#B84700] hover:underline transition-colors duration-150 cursor-pointer"
             >
-              Load sample (0 cr)
+              Load sample
             </button>
           )}
         </div>
@@ -291,10 +299,16 @@ export function JdColumn({
 
           <div className="font-mono text-[10px] tabular-nums text-[#5C5954]">
             {lastCompileMeta ? (
-              <span>
+              <span
+                title={
+                  lastCompileMeta.cached
+                    ? "0 API credits"
+                    : "Compiled via Sarvam 105B"
+                }
+              >
                 {lastCompileMeta.cached
-                  ? "0 cr · cached"
-                  : `105B · ${lastCompileMeta.ms}ms`}
+                  ? "Cached"
+                  : `Compiled · ${lastCompileMeta.ms}ms`}
               </span>
             ) : compiledJd ? (
               <span className="truncate max-w-[160px] inline-block align-bottom">
@@ -450,7 +464,7 @@ export function JdColumn({
           <p className="py-3 text-xs text-[#5C5954] border-b border-[#E6E1D8]">
             Paste a role brief and click{" "}
             <strong className="font-medium text-[#141413]">Compile JD</strong> —
-            or load the 0-credit sample.
+            or load the sample.
           </p>
         )}
       </div>

@@ -12,6 +12,7 @@ export interface StudioHeaderProps {
   byokOpen: boolean;
   byokActive: boolean;
   onToggleByok: () => void;
+  candidateView?: boolean;
   children?: ReactNode;
 }
 
@@ -21,12 +22,13 @@ export function StudioHeader({
   byokOpen,
   byokActive,
   onToggleByok,
+  candidateView = false,
   children,
 }: StudioHeaderProps) {
   return (
     <header className="shrink-0 sticky top-0 z-20 bg-[#FAF8F5]/95 backdrop-blur-xs">
       <div className="border-b border-[#E6E1D8]">
-        <div className="max-w-[1440px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
+        <div className="max-w-[1600px] mx-auto px-4 sm:px-6 h-12 flex items-center justify-between gap-3">
           {/* Brand Colophon */}
           <div className="flex items-center gap-2.5 min-w-0">
             <svg
@@ -67,6 +69,9 @@ export function StudioHeader({
           {/* Right Controls */}
           <div className="flex items-center gap-2 shrink-0">
             {/* Desktop 5-Language Segmented Hairline Rail */}
+            <span className="hidden md:inline font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#5C5954]">
+              VOICE
+            </span>
             <div
               role="group"
               aria-label="Interview language"
@@ -94,36 +99,38 @@ export function StudioHeader({
               })}
             </div>
 
-            {/* Quiet Hairline API Key Toggle */}
-            <button
-              type="button"
-              aria-expanded={byokOpen}
-              onClick={onToggleByok}
-              className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[5px] border text-xs font-medium transition-colors duration-150 cursor-pointer ${
-                byokOpen
-                  ? "border-[#141413] bg-[#FFFFFF] text-[#141413]"
-                  : byokActive
-                    ? "border-[#E6E1D8] bg-[#FFFFFF] text-[#B84700] hover:border-[#141413]"
-                    : "border-[#E6E1D8] bg-transparent text-[#141413] hover:border-[#141413] hover:bg-[#FFFFFF]/70"
-              }`}
-            >
-              {byokActive ? (
-                <>
-                  <span
-                    aria-hidden="true"
-                    className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
-                  />
-                  <span className="font-mono text-[11px] tracking-[0.04em] text-[#B84700]">
-                    BYOK
-                  </span>
-                </>
-              ) : (
-                <>
-                  <KeyRound className="w-3.5 h-3.5 text-[#5C5954] shrink-0" />
-                  <span>API Key</span>
-                </>
-              )}
-            </button>
+            {/* Quiet Hairline API Key Toggle (hidden completely in Candidate Self-Screen mode) */}
+            {!candidateView && (
+              <button
+                type="button"
+                aria-expanded={byokOpen}
+                onClick={onToggleByok}
+                className={`h-7 inline-flex items-center gap-1.5 px-2.5 rounded-[5px] border text-xs font-medium transition-colors duration-150 cursor-pointer ${
+                  byokOpen
+                    ? "border-[#141413] bg-[#FFFFFF] text-[#141413]"
+                    : byokActive
+                      ? "border-[#E6E1D8] bg-[#FFFFFF] text-[#B84700] hover:border-[#141413]"
+                      : "border-[#E6E1D8] bg-transparent text-[#141413] hover:border-[#141413] hover:bg-[#FFFFFF]/70"
+                }`}
+              >
+                {byokActive ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
+                    />
+                    <span className="font-mono text-[11px] tracking-[0.04em] text-[#B84700]">
+                      BYOK
+                    </span>
+                  </>
+                ) : (
+                  <>
+                    <KeyRound className="w-3.5 h-3.5 text-[#5C5954] shrink-0" />
+                    <span>API Key</span>
+                  </>
+                )}
+              </button>
+            )}
           </div>
         </div>
 
@@ -162,7 +169,7 @@ export function StudioHeader({
         </div>
       </div>
 
-      {children}
+      {!candidateView && children}
     </header>
   );
 }

@@ -201,7 +201,8 @@ export async function POST(request: Request) {
     }
 
     // 2. Run calibrated Sarvam Prism rubric + Sarvam 105B verbatim quote audit in parallel
-    const [prismRes, quotesRes] = await Promise.all([
+    // Promise.allSettled guarantees a 105B hiccup never drops the calibrated Prism scorecard.
+    const [prismSettled, quotesSettled] = await Promise.allSettled([
       sarvamPrism({
         state: buildPrismScorecardState({
           compiledJd: body.compiledJd,
@@ -222,9 +223,15 @@ export async function POST(request: Request) {
         }),
         temperature: 0.1,
         maxTokens: 700,
+        timeoutMs: 14_000,
         apiKey: byokHeader,
       }),
     ]);
+
+    if (prismSettled.status === "rejected") {
+      throw prismSettled.reason;
+    }
+    const prismRes = prismSettled.value;
 
     const pAnswers = prismRes.data.answers;
     const roleFit = prismScoreToPct(pAnswers.role_fit, 5);
@@ -246,15 +253,29 @@ export async function POST(request: Request) {
 
     let quotes: string[] = [];
     let updatedFlags: PolicyFlag[] = flags;
-    try {
-      const parsedAudit = extractJsonFromLlm<Record<string, unknown>>(
-        quotesRes.data.content,
-        "Scorecard Audit (105B)",
-      );
-      quotes = groundVerbatimQuotes(parsedAudit.quotes, transcript);
-      updatedFlags = mergeUpdatedFlags(flags, parsedAudit.criterionUpdates);
-    } catch {
-      // Never fail the entire scorecard if 105B quote JSON is malformed; fall back to real lines
+    let llmMs = 0;
+    let cachedTokens: number | undefined;
+    let promptTokens: number | undefined;
+
+    if (quotesSettled.status === "fulfilled") {
+      const quotesRes = quotesSettled.value;
+      llmMs = quotesRes.latencyMs;
+      cachedTokens = quotesRes.data.usage?.cachedTokens;
+      promptTokens = quotesRes.data.usage?.promptTokens;
+      try {
+        const parsedAudit = extractJsonFromLlm<Record<string, unknown>>(
+          quotesRes.data.content,
+          "Scorecard Audit (105B)",
+        );
+        quotes = groundVerbatimQuotes(parsedAudit.quotes, transcript);
+        updatedFlags = mergeUpdatedFlags(flags, parsedAudit.criterionUpdates);
+      } catch {
+        // Never fail the scorecard on malformed 105B JSON; ground directly from real lines
+        quotes = groundVerbatimQuotes([], transcript);
+        updatedFlags = flags;
+      }
+    } else {
+      // 105B timed out or errored — preserve full Prism scorecard with verbatim fallback quotes
       quotes = groundVerbatimQuotes([], transcript);
       updatedFlags = flags;
     }
@@ -291,14 +312,10 @@ export async function POST(request: Request) {
       candidateStatus: verdictOut.candidateStatus,
       latency: {
         prismMs: prismRes.latencyMs,
-        llmMs: quotesRes.latencyMs,
+        llmMs,
         totalMs: Math.round(performance.now() - t0),
-        ...(quotesRes.data.usage?.cachedTokens !== undefined
-          ? { cachedTokens: quotesRes.data.usage.cachedTokens }
-          : {}),
-        ...(quotesRes.data.usage?.promptTokens !== undefined
-          ? { promptTokens: quotesRes.data.usage.promptTokens }
-          : {}),
+        ...(cachedTokens !== undefined ? { cachedTokens } : {}),
+        ...(promptTokens !== undefined ? { promptTokens } : {}),
       },
     };
 

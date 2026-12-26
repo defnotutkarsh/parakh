@@ -278,13 +278,35 @@ export function evaluateCandidatePolicy(params: {
   };
 }
 
+const NON_SUBSTANTIVE_TURN_RE =
+  /^(?:hello|hi|hey|hlo|hallo|namaste|namaskar|vanakkam|namaskara|good\s+(?:morning|afternoon|evening)|can\s+you\s+hear\s+me|are\s+you\s+there|hello\s+can\s+you\s+hear\s+me|hello\s+are\s+you\s+there|audible|yes\s+audible|ok|okay|hmm+|umm+|uh+|ji|haan|han|yes|yeah|yep|no|nope|हैलो|हेलो|हलो|नमस्ते|नमस्कार|जी|हाँ|हां|आवाज़\s+आ\s+रही\s+है|क्या\s+आप\s+सुन\s+पा\s+रहे\s+हैं|ಹಲೋ|ನಮಸ್ಕಾರ|ஹலோ|வணக்கம்)$/iu;
+
 /**
- * Counts substantive candidate turns (non-empty text from candidate).
+ * Returns true only when a candidate utterance carries real screening content
+ * rather than a bare "hello", line-check, or hesitation filler.
+ */
+export function isSubstantiveCandidateText(text: string): boolean {
+  const normalized = text
+    .normalize("NFC")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!normalized) return false;
+  if (NON_SUBSTANTIVE_TURN_RE.test(normalized)) return false;
+
+  const words = normalized.split(" ").filter(Boolean);
+  const speakableChars = normalized.replace(/\s+/g, "").length;
+  return words.length >= 2 || speakableChars >= 6;
+}
+
+/**
+ * Counts substantive candidate turns (excludes bare "hello" / line-check / filler turns
+ * so dead or noisy calls cannot bypass the <2-turn short-call HOLD guard).
  */
 export function countCandidateTurns(transcript: TranscriptTurn[]): number {
   let count = 0;
   for (const turn of transcript) {
-    if (turn.role === "candidate" && turn.text.trim().length > 0) {
+    if (turn.role === "candidate" && isSubstantiveCandidateText(turn.text)) {
       count += 1;
     }
   }
@@ -598,12 +620,15 @@ export function validateCampaignCandidates(
 const CSV_FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
 
 /**
- * OWASP formula-safe CSV cell encoder (neutralizes spreadsheet injection `= + - @`).
+ * OWASP formula-safe CSV cell encoder (neutralizes spreadsheet injection `= + - @`),
+ * while exempting valid E.164 phone numbers (`/^\+\d{8,15}$/`) so `+91...` numbers
+ * never get corrupted by a leading apostrophe.
  */
 export function escapeFormulaSafeCsvCell(value: unknown): string {
   const raw = value === null || value === undefined ? "" : String(value);
   const flat = raw.replace(/\r?\n/g, " ").trim();
-  const safe = CSV_FORMULA_PREFIX_RE.test(flat) ? `'${flat}` : flat;
+  const isE164Phone = E164_PHONE_RE.test(flat);
+  const safe = !isE164Phone && CSV_FORMULA_PREFIX_RE.test(flat) ? `'${flat}` : flat;
   if (/[",\n\r]/.test(safe)) {
     return `"${safe.replace(/"/g, '""')}"`;
   }

@@ -25,6 +25,7 @@ import {
   computeCampaignKpis,
   createEmptyCampaign,
   createSampleCampaign,
+  dedupeCampaignCandidates,
   getCachedResumeParse,
   getClientCampaignSnapshot,
   getServerCampaignSnapshot,
@@ -34,6 +35,13 @@ import {
   validateCampaignRoster,
   type CampaignRecord,
 } from "@/lib/client/campaigns";
+import {
+  deleteCandidateTranscript,
+  getClientTranscriptCacheSnapshot,
+  getServerTranscriptCacheSnapshot,
+  saveCandidateTranscript,
+  subscribeTranscriptCache,
+} from "@/lib/client/transcript-cache";
 import {
   buildResultsCsv,
   buildRetryCampaignCsv,
@@ -66,6 +74,11 @@ export default function ParakhStudioPage() {
     subscribeCampaignStore,
     getClientCampaignSnapshot,
     getServerCampaignSnapshot,
+  );
+  const transcriptCache = useSyncExternalStore(
+    subscribeTranscriptCache,
+    getClientTranscriptCacheSnapshot,
+    getServerTranscriptCacheSnapshot,
   );
 
   // BYOK key stays strictly in React memory (never persisted to localStorage)
@@ -205,6 +218,8 @@ export default function ParakhStudioPage() {
           ),
         }));
 
+        saveCandidateTranscript(candidateId, transcript, stageReached);
+
         handleVoiceLatencyUpdate({
           prismMs: res.latency.prismMs,
           llmMs: res.latency.llmMs,
@@ -299,14 +314,24 @@ export default function ParakhStudioPage() {
     }));
   };
 
+  const handleViewModeChange = (mode: StudioViewMode) => {
+    if (mode === "candidate") {
+      setByokOpen(false);
+    }
+    setViewMode(mode);
+  };
+
   const handleRestoreSampleCampaign = () => {
     const sample = createSampleCampaign();
+    const existingSample = store.campaigns.find((c) => c.id === sample.id);
+    existingSample?.candidates.forEach((c) => deleteCandidateTranscript(c.id));
+    sample.candidates.forEach((c) => deleteCandidateTranscript(c.id));
     voiceSession.resetSession();
     setScorecardError(null);
     setScorecardJustLanded(false);
     setCompileError(null);
     setUploadError(null);
-    setLastUploadNotice("Loaded 0-credit CloudBreeze sample (3 candidates)");
+    setLastUploadNotice("Loaded CloudBreeze sample (3 candidates)");
     setLastCompileMeta({ cached: true, ms: 0 });
     updateCampaignStore((prev) => {
       const exists = prev.campaigns.some((c) => c.id === sample.id);
@@ -321,6 +346,8 @@ export default function ParakhStudioPage() {
 
   const handleDeleteCampaign = (campaignId: string) => {
     if (store.campaigns.length <= 1) return;
+    const deletedCamp = store.campaigns.find((c) => c.id === campaignId);
+    deletedCamp?.candidates.forEach((c) => deleteCandidateTranscript(c.id));
     voiceSession.resetSession();
     setScorecardError(null);
     setScorecardJustLanded(false);
@@ -349,13 +376,15 @@ export default function ParakhStudioPage() {
 
   const handleLoadSampleIntoActive = () => {
     const sampleCandidates = structuredClone(SAMPLE_CANDIDATES);
+    activeCampaign.candidates.forEach((c) => deleteCandidateTranscript(c.id));
+    sampleCandidates.forEach((c) => deleteCandidateTranscript(c.id));
     voiceSession.resetSession();
     setScorecardError(null);
     setScorecardJustLanded(false);
     setCompileError(null);
     setUploadError(null);
     setLastCompileMeta({ cached: true, ms: 0 });
-    setLastUploadNotice("Loaded 0-credit CloudBreeze sample JD & 3 candidates");
+    setLastUploadNotice("Loaded CloudBreeze sample JD & 3 candidates");
     mutateActiveCampaign((camp) => ({
       ...camp,
       name: "Inside Sales · CloudBreeze (Sample)",
@@ -513,7 +542,7 @@ export default function ParakhStudioPage() {
       setUploadError(errors[0]);
     }
     if (parsedCount > 0) {
-      const cacheSuffix = cacheHits > 0 ? ` (${cacheHits} SHA-256 cached)` : "";
+      const cacheSuffix = cacheHits > 0 ? ` (${cacheHits} cached)` : "";
       setLastUploadNotice(
         `Parsed ${parsedCount}/${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
       );
@@ -531,6 +560,7 @@ export default function ParakhStudioPage() {
   };
 
   const handleRemoveCandidate = (candidateId: string) => {
+    deleteCandidateTranscript(candidateId);
     if (selectedCandidate?.id === candidateId) {
       voiceSession.resetSession();
       setScorecardError(null);
@@ -550,11 +580,53 @@ export default function ParakhStudioPage() {
     });
   };
 
+  const handleDedupeCandidates = () => {
+    const { candidates, removedCount, removedIds, replacementMap } =
+      dedupeCampaignCandidates(activeCampaign.candidates);
+    if (removedCount === 0) return;
+
+    removedIds.forEach((id) => deleteCandidateTranscript(id));
+
+    const currentSelectedId = activeCampaign.selectedCandidateId;
+    const remappedSelectedId =
+      currentSelectedId && replacementMap[currentSelectedId]
+        ? replacementMap[currentSelectedId]
+        : currentSelectedId && candidates.some((c) => c.id === currentSelectedId)
+          ? currentSelectedId
+          : (candidates[0]?.id ?? null);
+
+    if (remappedSelectedId !== currentSelectedId) {
+      voiceSession.resetSession();
+      setScorecardError(null);
+      setScorecardJustLanded(false);
+    }
+
+    setLastUploadNotice(
+      `Removed ${removedCount} duplicate row${removedCount === 1 ? "" : "s"}`,
+    );
+
+    mutateActiveCampaign((camp) => ({
+      ...camp,
+      candidates,
+      selectedCandidateId: remappedSelectedId,
+    }));
+  };
+
   const handleNextCandidate = () => {
     const list = activeCampaign.candidates;
     if (list.length <= 1 || !selectedCandidate) return;
     const idx = list.findIndex((c) => c.id === selectedCandidate.id);
-    const next = list[(idx + 1) % list.length];
+    if (idx < 0) return;
+
+    let target: CandidateRecord | undefined;
+    for (let offset = 1; offset < list.length; offset += 1) {
+      const candidate = list[(idx + offset) % list.length];
+      if (!candidate.scorecard) {
+        target = candidate;
+        break;
+      }
+    }
+    const next = target ?? list[(idx + 1) % list.length];
     if (next) {
       handleSelectCandidate(next.id);
     }
@@ -596,6 +668,7 @@ export default function ParakhStudioPage() {
         byokOpen={byokOpen}
         byokActive={byokActive}
         onToggleByok={() => setByokOpen((v) => !v)}
+        candidateView={viewMode === "candidate"}
       >
         <ByokDrawer
           open={byokOpen}
@@ -611,11 +684,12 @@ export default function ParakhStudioPage() {
         activeCampaignId={activeCampaign.id}
         kpis={kpis}
         viewMode={viewMode}
+        activeRoleTitle={activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name}
         onSelectCampaign={handleSelectCampaign}
         onCreateCampaign={handleCreateCampaign}
         onRestoreSampleCampaign={handleRestoreSampleCampaign}
         onDeleteCampaign={handleDeleteCampaign}
-        onViewModeChange={setViewMode}
+        onViewModeChange={handleViewModeChange}
       />
 
       {viewMode === "recruiter" && (
@@ -660,12 +734,17 @@ export default function ParakhStudioPage() {
       )}
 
       {viewMode === "candidate" ? (
-        <main className="max-w-[1440px] w-full mx-auto flex-1 lg:min-h-0 lg:overflow-hidden flex justify-center">
+        <main className="max-w-[1600px] w-full mx-auto flex-1 lg:min-h-0 lg:overflow-hidden flex justify-center">
           <VoiceScreenColumn
             language={activeCampaign.language}
             candidate={selectedCandidate}
             compiledJd={activeCampaign.compiledJd}
             session={voiceSession}
+            savedTranscript={
+              selectedCandidate
+                ? (transcriptCache[selectedCandidate.id]?.transcript ?? null)
+                : null
+            }
             latency={liveLatency}
             byokActive={byokActive}
             candidateView
@@ -673,46 +752,53 @@ export default function ParakhStudioPage() {
           />
         </main>
       ) : (
-        <main className="max-w-[1440px] w-full mx-auto flex-1 lg:min-h-0 lg:overflow-hidden grid grid-cols-1 lg:grid-cols-12 lg:divide-x divide-[#E6E1D8] lg:border-x lg:border-[#E6E1D8]">
+        <main className="max-w-[1600px] w-full mx-auto flex-1 lg:min-h-0 lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[272px_minmax(0,1fr)_336px] xl:grid-cols-[312px_minmax(0,1fr)_400px] 2xl:grid-cols-[340px_minmax(0,1fr)_440px] lg:divide-x divide-[#E6E1D8] lg:border-x lg:border-[#E6E1D8]">
           <aside
             className={`${
               mobileTab === "roster" ? "flex" : "hidden lg:flex"
-            } lg:col-span-4 lg:h-full lg:min-h-0 lg:overflow-y-auto flex-col bg-[#FAF8F5] transition-opacity duration-200 ${
+            } relative min-w-0 lg:h-full lg:min-h-0 lg:overflow-hidden flex-col bg-[#FAF8F5] transition-opacity duration-200 ${
               isVoiceFocusActive ? "lg:opacity-65 hover:opacity-100" : ""
             }`}
           >
-            <JdColumn
-              jdText={activeCampaign.jdText}
-              compiledJd={activeCampaign.compiledJd}
-              isSampleCampaign={Boolean(activeCampaign.isSample)}
-              isCompiling={isCompiling}
-              compileError={compileError}
-              lastCompileMeta={lastCompileMeta}
-              onJdTextChange={(jdText) =>
-                mutateActiveCampaign((camp) => ({ ...camp, jdText }))
-              }
-              onCompileJd={() => {
-                void handleCompileJd();
-              }}
-              onLoadSample={handleLoadSampleIntoActive}
-              onClearToCustom={handleClearToCustom}
-              onUpdateCompiledJd={handleUpdateCompiledJd}
-              onOpenByok={() => setByokOpen(true)}
-            />
-            <CandidateRoster
-              candidates={activeCampaign.candidates}
-              selectedId={selectedCandidate?.id ?? null}
-              hasCompiledJd={Boolean(activeCampaign.compiledJd)}
-              uploadProgress={uploadProgress}
-              uploadError={uploadError}
-              lastUploadNotice={lastUploadNotice}
-              validation={validation}
-              onSelect={handleSelectCandidate}
-              onUploadFiles={(files) => {
-                void handleUploadFiles(files);
-              }}
-              onRemoveCandidate={handleRemoveCandidate}
-              onOpenByok={() => setByokOpen(true)}
+            <div className="flex-1 min-h-0 lg:overflow-y-auto overflow-x-hidden flex flex-col pb-5">
+              <JdColumn
+                jdText={activeCampaign.jdText}
+                compiledJd={activeCampaign.compiledJd}
+                isSampleCampaign={Boolean(activeCampaign.isSample)}
+                isCompiling={isCompiling}
+                compileError={compileError}
+                lastCompileMeta={lastCompileMeta}
+                onJdTextChange={(jdText) =>
+                  mutateActiveCampaign((camp) => ({ ...camp, jdText }))
+                }
+                onCompileJd={() => {
+                  void handleCompileJd();
+                }}
+                onLoadSample={handleLoadSampleIntoActive}
+                onClearToCustom={handleClearToCustom}
+                onUpdateCompiledJd={handleUpdateCompiledJd}
+                onOpenByok={() => setByokOpen(true)}
+              />
+              <CandidateRoster
+                candidates={activeCampaign.candidates}
+                selectedId={selectedCandidate?.id ?? null}
+                hasCompiledJd={Boolean(activeCampaign.compiledJd)}
+                uploadProgress={uploadProgress}
+                uploadError={uploadError}
+                lastUploadNotice={lastUploadNotice}
+                validation={validation}
+                onSelect={handleSelectCandidate}
+                onUploadFiles={(files) => {
+                  void handleUploadFiles(files);
+                }}
+                onRemoveCandidate={handleRemoveCandidate}
+                onOpenByok={() => setByokOpen(true)}
+                onDedupe={handleDedupeCandidates}
+              />
+            </div>
+            <div
+              aria-hidden="true"
+              className="hidden lg:block pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[#FAF8F5] to-transparent"
             />
           </aside>
 
@@ -721,6 +807,11 @@ export default function ParakhStudioPage() {
             candidate={selectedCandidate}
             compiledJd={activeCampaign.compiledJd}
             session={voiceSession}
+            savedTranscript={
+              selectedCandidate
+                ? (transcriptCache[selectedCandidate.id]?.transcript ?? null)
+                : null
+            }
             latency={liveLatency}
             byokActive={byokActive}
             hasNextCandidate={activeCampaign.candidates.length > 1}
@@ -732,7 +823,7 @@ export default function ParakhStudioPage() {
           <div
             className={`${
               mobileTab === "dossier" ? "flex" : "hidden lg:flex"
-            } lg:col-span-3 lg:h-full lg:min-h-0 transition-opacity duration-200 ${
+            } min-w-0 lg:h-full lg:min-h-0 transition-opacity duration-200 ${
               isVoiceFocusActive ? "lg:opacity-65 hover:opacity-100" : ""
             }`}
           >

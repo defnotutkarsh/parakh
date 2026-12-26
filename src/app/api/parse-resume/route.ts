@@ -47,6 +47,26 @@ const ALLOWED_MIME_PREFIXES = [
 ];
 
 const parseCache = new Map<string, CandidateRecord>();
+// Decoupled raw Doc AI OCR cache keyed by fileHash so JD edits reuse OCR with 0 Doc AI credits.
+const docAiOcrCache = new Map<string, string>();
+
+function setBoundedDocAiCache(fileHash: string, text: string): void {
+  if (docAiOcrCache.has(fileHash)) {
+    docAiOcrCache.delete(fileHash);
+  } else if (docAiOcrCache.size >= CACHE_LIMIT) {
+    const oldestKey = docAiOcrCache.keys().next().value;
+    if (oldestKey) docAiOcrCache.delete(oldestKey);
+  }
+  docAiOcrCache.set(fileHash, text);
+}
+
+function getBoundedDocAiCache(fileHash: string): string | null {
+  const hit = docAiOcrCache.get(fileHash);
+  if (!hit) return null;
+  docAiOcrCache.delete(fileHash);
+  docAiOcrCache.set(fileHash, hit);
+  return hit;
+}
 
 function getExtension(fileName: string): string {
   const dot = fileName.lastIndexOf(".");
@@ -312,7 +332,7 @@ export async function POST(request: Request) {
       );
     }
 
-    // 1. Extract plain resume text (Sarvam Document AI for PDF/images; direct UTF-8 for .txt)
+    // 1. Extract plain resume text (decoupled fileHash OCR cache -> Sarvam Doc AI; UTF-8 for .txt)
     let resumeText = "";
     let docAiMs = 0;
     const isPlainText =
@@ -322,14 +342,23 @@ export async function POST(request: Request) {
     if (isPlainText) {
       resumeText = new TextDecoder("utf-8").decode(bytes).trim();
     } else {
-      const docRes = await sarvamParseDocument({
-        fileBlob: new Blob([bytes], { type: fileEntry.type || "application/pdf" }),
-        fileName,
-        languageCode: "en-IN",
-        apiKey: byokHeader,
-      });
-      resumeText = docRes.data.text;
-      docAiMs = docRes.latencyMs;
+      const cachedOcr = getBoundedDocAiCache(fileHash);
+      if (cachedOcr) {
+        resumeText = cachedOcr;
+        docAiMs = 0;
+      } else {
+        const docRes = await sarvamParseDocument({
+          fileBlob: new Blob([bytes], { type: fileEntry.type || "application/pdf" }),
+          fileName,
+          languageCode: "en-IN",
+          apiKey: byokHeader,
+        });
+        resumeText = docRes.data.text;
+        docAiMs = docRes.latencyMs;
+        if (resumeText) {
+          setBoundedDocAiCache(fileHash, resumeText);
+        }
+      }
     }
 
     if (!resumeText) {
@@ -351,6 +380,7 @@ export async function POST(request: Request) {
       }),
       temperature: 0.1,
       maxTokens: 1100,
+      timeoutMs: 14_000,
       apiKey: byokHeader,
     });
 

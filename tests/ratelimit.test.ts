@@ -8,7 +8,10 @@ const {
   DEMO_TURN_CAP,
   extractClientIp,
   getMaxTurnsForSession,
+  isSpeakableText,
   SlidingWindowRateLimiter,
+  TTS_CACHE_MAX_ENTRIES,
+  TtsAudioLruCache,
 } = (await import(
   new URL("../src/lib/ratelimit.ts", import.meta.url).href
 )) as RateLimitModule;
@@ -95,5 +98,41 @@ describe("extractClientIp", () => {
     assert.equal(extractClientIp(h2), "198.51.100.7");
 
     assert.equal(extractClientIp(new Headers()), "127.0.0.1");
+  });
+});
+
+describe("Bulbul TTS speakable guard & !isByok LRU cache", () => {
+  it("rejects punctuation-only text and accepts Latin, Devanagari, Tamil, Kannada, and digits", () => {
+    assert.equal(isSpeakableText(""), false);
+    assert.equal(isSpeakableText("..."), false);
+    assert.equal(isSpeakableText("  ?! — "), false);
+    assert.equal(isSpeakableText("Hello"), true);
+    assert.equal(isSpeakableText("नमस्ते"), true);
+    assert.equal(isSpeakableText("தமிழ்"), true);
+    assert.equal(isSpeakableText("ಕನ್ನಡ"), true);
+    assert.equal(isSpeakableText("999"), true);
+  });
+
+  it("caches demo audio with LRU eviction and strictly bypasses cache when isByok=true", () => {
+    assert.equal(TTS_CACHE_MAX_ENTRIES, 64);
+    const cache = new TtsAudioLruCache(2);
+
+    cache.set("k1", { audioBase64: "b64_1", speaker: "ritu_hi_customer_warm" }, false);
+    cache.set("k2", { audioBase64: "b64_2", speaker: "ritu_hi_customer_warm" }, false);
+
+    // Demo traffic hits cache and refreshes k1 recency
+    assert.equal(cache.get("k1", false)?.audioBase64, "b64_1");
+
+    // BYOK traffic MUST NEVER hit demo cache or write to cache
+    assert.equal(cache.get("k1", true), null);
+    cache.set("k_byok", { audioBase64: "b64_byok", speaker: "simran_en_customer" }, true);
+    assert.equal(cache.get("k_byok", false), null);
+    assert.equal(cache.size, 2);
+
+    // Inserting k3 evicts least-recently-used k2 (not k1!)
+    cache.set("k3", { audioBase64: "b64_3", speaker: "ritu_hi_customer_warm" }, false);
+    assert.equal(cache.get("k2", false), null);
+    assert.equal(cache.get("k1", false)?.audioBase64, "b64_1");
+    assert.equal(cache.get("k3", false)?.audioBase64, "b64_3");
   });
 });

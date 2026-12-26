@@ -12,10 +12,12 @@ const {
   buildOpeningLine,
   buildPrismScorecardQuestions,
   buildPrismStageGateQuestions,
+  buildPrismStageGateState,
   buildResumeExtractionMessages,
   buildStage1SystemPrompt,
   buildStage1TurnDirective,
   buildStage2IsolatedSystemPrompt,
+  buildStage2TurnDirective,
   sanitizeSpokenReply,
 } = (await import(new URL("../src/lib/prompts.ts", import.meta.url).href)) as PromptsModule;
 
@@ -232,5 +234,73 @@ describe("prompts natural-voice invariants", () => {
     // Stage 2 (singleQuestion: false) keeps multi-question character lines intact
     const stage2Line = "Wait, who is calling? Why is it 999 rupees?";
     assert.equal(sanitizeSpokenReply(stage2Line, { singleQuestion: false }), stage2Line);
+
+    // Soft char cap trims cleanly on sentence/word boundaries without mid-word chop
+    const longIndic =
+      "आपने अपने पिछले role में हर दिन कितने outbound calls किए थे? और जब कोई customer price ज़्यादा बोलता है तो आप क्या जवाब देते हैं? इसके अलावा आप Zoho CRM में follow-up कैसे track करते थे और monthly target कितना था?";
+    const capped = sanitizeSpokenReply(longIndic, { singleQuestion: false, maxChars: 130 });
+    assert.ok(capped.length <= 130);
+    assert.ok(capped.endsWith("?"));
+  });
+
+  it("keeps Stage 2 system prompt byte-for-byte immutable, Asha-free, and static-first for KV caching", () => {
+    const base = {
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Aarav Sharma",
+      honorific: "sir" as const,
+      stage2Type: "roleplay" as const,
+      language: "hinglish" as const,
+    };
+    const s2Transition = buildStage2IsolatedSystemPrompt({
+      ...base,
+      stage2TurnsSoFar: 0,
+      isTransitionTurn: true,
+    });
+    const s2Turn2 = buildStage2IsolatedSystemPrompt({
+      ...base,
+      stage2TurnsSoFar: 2,
+      isTransitionTurn: false,
+    });
+    assert.equal(s2Transition, s2Turn2);
+
+    // Asha's name must NOT leak into Stage 2 Role-Play Character Mode
+    assert.equal(/\basha\b/i.test(s2Turn2), false);
+    assert.equal(s2Turn2.includes("आशा"), false);
+
+    // Static rules must appear BEFORE dynamic roleTitle / stage2Brief context
+    const rulesIdx = s2Turn2.indexOf("STAGE 2: LIVE ROLE-PLAY CHARACTER MODE");
+    const contextIdx = s2Turn2.indexOf("SCENARIO CONTEXT");
+    assert.ok(rulesIdx >= 0 && contextIdx > rulesIdx);
+
+    // Trailing turn directives carry per-turn transition / non-caving / closing logic
+    assert.match(
+      buildStage2TurnDirective({
+        stage2Type: "roleplay",
+        stage2TurnsSoFar: 0,
+        isTransitionTurn: true,
+      }) ?? "",
+      /SETUP ONLY/,
+    );
+    assert.match(
+      buildStage2TurnDirective({
+        stage2Type: "roleplay",
+        stage2TurnsSoFar: 1,
+        isTransitionTurn: false,
+      }) ?? "",
+      /Do NOT cave/,
+    );
+  });
+
+  it("passes resume flag evidence into Prism stage-gate state for resume_contradiction precision", () => {
+    const stateText = buildPrismStageGateState({
+      compiledJd: SAMPLE_COMPILED_JD,
+      flags: SAMPLE_CANDIDATES[0].flags,
+      probeQuestions: SAMPLE_CANDIDATES[0].probeQuestions,
+      stage: 1,
+      turnCount: 2,
+      transcript: [{ role: "candidate", text: "I live in Mumbai.", stage: 1, turnNumber: 2 }],
+    });
+    assert.match(stateText, /resume_evidence=/);
+    assert.match(stateText, /Zoho CRM/);
   });
 });

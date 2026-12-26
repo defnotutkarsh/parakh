@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { AlertTriangle, Download, Loader2 } from "lucide-react";
 import type {
   CandidateRecord,
@@ -54,7 +55,9 @@ function PrismProbHistogram({
   label: string;
 }) {
   const safeBins = bins.slice(0, 5).map((v) =>
-    typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0,
+    typeof v === "number" && Number.isFinite(v)
+      ? Math.max(0, Math.min(1, v))
+      : 0,
   );
   const maxVal = Math.max(...safeBins, 0);
   const peakIdx = maxVal > 0 ? safeBins.indexOf(maxVal) : -1;
@@ -68,7 +71,14 @@ function PrismProbHistogram({
       aria-label={`${label} 5-bin calibrated Prism probability distribution`}
       className="shrink-0"
     >
-      <line x1="1" y1="13.5" x2="44" y2="13.5" stroke="#E6E1D8" strokeWidth="1" />
+      <line
+        x1="1"
+        y1="13.5"
+        x2="44"
+        y2="13.5"
+        stroke="#E6E1D8"
+        strokeWidth="1"
+      />
       {safeBins.map((prob, idx) => {
         const barHeight = maxVal > 0 ? Math.max(2, Math.round(prob * 12)) : 2;
         const y = 13 - barHeight;
@@ -97,38 +107,59 @@ function PolicyFlagRow({
   flag: PolicyFlag;
   verifiedLive?: boolean;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const glyph = FLAG_GLYPH[flag.status];
+  const isLongEvidence = Boolean(flag.evidence && flag.evidence.length > 90);
+
   return (
     <li className="py-2 flex items-start gap-2.5">
       <span
-        aria-label={verifiedLive ? "Verified live during voice screen" : glyph.label}
+        aria-label={
+          verifiedLive ? "Verified live during voice screen" : glyph.label
+        }
         title={verifiedLive ? "Verified live during voice screen" : glyph.label}
         className={`font-mono text-xs font-semibold leading-5 w-3.5 text-center shrink-0 ${glyph.color}`}
       >
         {glyph.symbol}
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-          <span className="text-xs font-medium text-[#141413] leading-snug">
+        <div className="flex items-start justify-between gap-2">
+          <span className="min-w-0 flex-1 text-xs font-medium text-[#141413] leading-snug">
             {flag.label}
           </span>
-          <div className="inline-flex items-center gap-1.5 shrink-0">
+          <div className="inline-flex items-center gap-1.5 shrink-0 pt-px">
             {verifiedLive && (
-              <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-[#17663A] border border-[#BBE5C8] bg-[#E7F5EC] px-1 py-px rounded-[2px]">
+              <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-[#17663A] border border-[#BBE5C8] bg-[#E7F5EC] px-1 py-px rounded-[2px] whitespace-nowrap">
                 VERIFIED LIVE
               </span>
             )}
             {flag.required !== false && (
-              <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-[#5C5954]">
+              <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-[#5C5954] whitespace-nowrap">
                 REQ
               </span>
             )}
           </div>
         </div>
         {flag.evidence && (
-          <p className="text-[11px] text-[#5C5954] leading-snug mt-0.5">
-            {flag.evidence}
-          </p>
+          <div className="mt-0.5">
+            <p
+              className={`text-[11px] text-[#5C5954] leading-snug ${
+                isLongEvidence && !expanded ? "line-clamp-2" : ""
+              }`}
+            >
+              {flag.evidence}
+            </p>
+            {isLongEvidence && (
+              <button
+                type="button"
+                aria-expanded={expanded}
+                onClick={() => setExpanded((v) => !v)}
+                className="mt-0.5 font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#B84700] hover:underline cursor-pointer"
+              >
+                {expanded ? "Less" : "More"}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </li>
@@ -149,20 +180,21 @@ export function ScorecardColumn({
   onOpenByok,
 }: ScorecardColumnProps) {
   const scorecard = candidate?.scorecard;
-  const scoringGate = (
-    scorecard as (PrismScorecard & { scoringGate?: string }) | undefined
-  )?.scoringGate;
-  const isInsufficientData = Boolean(
-    scoringGate === "insufficient_data" || scorecard?.shortCallGuardTriggered,
-  );
+  const isShortCall = Boolean(scorecard?.shortCallGuardTriggered);
 
   const lowConfidence = Boolean(
-    isInsufficientData ||
-      (scorecard?.confidences &&
-        (scorecard.confidences.roleFit < 0.65 ||
-          scorecard.confidences.communication < 0.65 ||
-          scorecard.confidences.appliedRound < 0.65)),
+    !isShortCall &&
+      scorecard?.confidences &&
+      (scorecard.confidences.roleFit < 0.65 ||
+        scorecard.confidences.communication < 0.65 ||
+        scorecard.confidences.appliedRound < 0.65),
   );
+
+  const displayReasons = scorecard
+    ? isShortCall
+      ? scorecard.policyReasons.filter((r) => !/^short-call guard/i.test(r))
+      : scorecard.policyReasons
+    : [];
 
   const canExportResults = totalCandidates > 0;
   const canExportRetry = retryCount > 0;
@@ -171,10 +203,10 @@ export function ScorecardColumn({
 
   return (
     <section
-      className={`lg:col-span-3 w-full lg:h-full lg:min-h-0 lg:overflow-hidden ${
+      className={`min-w-0 w-full lg:h-full lg:min-h-0 lg:overflow-hidden ${
         hiddenOnMobile ? "hidden lg:flex" : "flex"
       } flex-col bg-[#FAF8F5] ${
-        focusHighlight ? "border-t-2 border-t-[#E85D04] lg:border-t-0" : ""
+        focusHighlight ? "border-t-2 border-t-[#E85D04]" : ""
       }`}
     >
       {/* Scoring In-Progress Hairline Strip */}
@@ -226,8 +258,8 @@ export function ScorecardColumn({
           </div>
           <div className="flex-1 min-h-0 lg:overflow-y-auto px-5 py-3.5">
             <p className="text-xs text-[#5C5954] leading-relaxed">
-              Upload a resume PDF or load the 0-credit sample campaign to
-              inspect deterministic policy flags before running a live screen.
+              Upload a resume PDF or load the sample campaign to inspect
+              deterministic policy flags before running a live screen.
             </p>
           </div>
         </>
@@ -257,7 +289,7 @@ export function ScorecardColumn({
                   Awaiting Voice Screen
                 </h2>
               </div>
-              <p className="mt-1.5 text-xs text-[#5C5954] leading-snug break-words">
+              <p className="mt-1.5 text-xs text-[#5C5954] leading-snug break-words lg:hidden">
                 {candidate.name} ·{" "}
                 {candidate.facts?.currentOrLastRole || roleTitle}
               </p>
@@ -271,52 +303,48 @@ export function ScorecardColumn({
             </div>
           </div>
 
-          {/* Scrollable Pre-Call Body: Resume Policy Flags + Probe Triggers */}
-          <div className="flex-1 min-h-0 lg:overflow-y-auto">
-            <div className="px-5 py-3.5 border-b border-[#E6E1D8]">
-              <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
-                <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                  RESUME POLICY FLAGS
-                </span>
-                <span className="font-mono text-[10px] text-[#5C5954]">
-                  ✓ / ? / ✕
-                </span>
-              </div>
-
-              {candidate.flags.length > 0 ? (
-                <ul className="divide-y divide-[#EFEAE2]">
-                  {candidate.flags.map((flag) => (
-                    <PolicyFlagRow key={flag.criterionId} flag={flag} />
-                  ))}
-                </ul>
-              ) : (
-                <p className="py-2.5 text-xs text-[#5C5954]">
-                  No policy flags evaluated yet.
-                </p>
-              )}
-            </div>
-
-            <div className="px-5 py-3.5 flex flex-col gap-3">
-              <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                PROBE TRIGGERS
-              </div>
-              {candidate.probeQuestions.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  {candidate.probeQuestions.map((probe, idx) => (
-                    <p
-                      key={`${idx}-${probe}`}
-                      className="border-l-2 border-[#E85D04] pl-3 text-xs leading-relaxed text-[#141413]"
-                    >
-                      {probe}
-                    </p>
-                  ))}
+          {/* Scrollable Pre-Call Body: Resume Policy Audit + Sibling Bottom Fade */}
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div className="flex-1 min-h-0 lg:overflow-y-auto pb-5">
+              <div className="px-5 py-3.5">
+                <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
+                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                    RESUME POLICY AUDIT
+                  </span>
+                  <span className="font-mono text-[10px] text-[#5C5954]">
+                    ✓ / ? / ✕
+                  </span>
                 </div>
-              ) : (
-                <p className="text-xs text-[#5C5954]">
-                  All criteria verified on paper — ready to confirm live.
-                </p>
-              )}
+
+                {candidate.flags.length > 0 ? (
+                  <ul className="divide-y divide-[#EFEAE2]">
+                    {candidate.flags.map((flag) => (
+                      <PolicyFlagRow
+                        key={`${candidate.id}-${flag.criterionId}`}
+                        flag={flag}
+                      />
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="py-2.5 text-xs text-[#5C5954]">
+                    No policy flags evaluated yet.
+                  </p>
+                )}
+
+                {candidate.probeQuestions.length > 0 && (
+                  <p className="mt-2.5 pt-2.5 border-t border-[#EFEAE2] font-mono text-[10px] text-[#5C5954]">
+                    {candidate.probeQuestions.length} probe question
+                    {candidate.probeQuestions.length === 1 ? "" : "s"} queued in
+                    Voice Screen
+                  </p>
+                )}
+              </div>
             </div>
+
+            <div
+              aria-hidden="true"
+              className="hidden lg:block pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[#FAF8F5] to-transparent"
+            />
           </div>
         </>
       ) : (
@@ -335,7 +363,8 @@ export function ScorecardColumn({
               </span>
               {scorecard.candidateTurns !== undefined && (
                 <span className="font-mono text-[10px] tabular-nums text-[#5C5954]">
-                  {scorecard.candidateTurns} TURNS
+                  {scorecard.candidateTurns}{" "}
+                  {scorecard.candidateTurns === 1 ? "TURN" : "TURNS"}
                 </span>
               )}
             </div>
@@ -353,224 +382,229 @@ export function ScorecardColumn({
                   {VERDICT_META[scorecard.verdict].label}
                 </h2>
               </div>
-              <p className="text-xs text-[#5C5954] leading-snug break-words">
+              <p className="text-xs text-[#5C5954] leading-snug break-words lg:hidden">
                 {candidate.name} ·{" "}
                 {candidate.facts?.currentOrLastRole || roleTitle}
               </p>
 
-              {lowConfidence && (
+              {isShortCall ? (
+                <div className="mt-1 rounded-[4px] border border-[#F5D0B5] bg-[#FFF1E6] px-3 py-2 text-[11.5px] leading-snug text-[#B84700] flex items-start gap-2">
+                  <AlertTriangle
+                    className="w-3.5 h-3.5 stroke-[#E85D04] shrink-0 mt-0.5"
+                    aria-hidden="true"
+                  />
+                  <span>
+                    Short call · {scorecard.candidateTurns ?? 0} of 2 turns
+                    completed — Re-screen for calibrated Prism scores.
+                  </span>
+                </div>
+              ) : lowConfidence ? (
                 <div className="mt-1 inline-flex self-start items-center gap-1.5 rounded-[4px] border border-[#F5D0B5] bg-[#FFF1E6] px-2 py-1 font-mono text-[10px] leading-tight text-[#B84700]">
                   <AlertTriangle
                     className="w-3 h-3 stroke-[#E85D04] shrink-0"
                     aria-hidden="true"
                   />
-                  <span>
-                    {isInsufficientData
-                      ? "Short call guard · Human review"
-                      : "Low confidence · Escalate to human"}
-                  </span>
+                  <span>Low confidence · Escalate to human</span>
                 </div>
-              )}
+              ) : null}
             </div>
           </div>
 
-          {/* Scrollable Post-Call Body: Score Ledger + Policy Reasons + Policy Flag Audit + Verbatim Evidence */}
-          <div className="flex-1 min-h-0 overflow-y-auto">
-            {isInsufficientData ? (
-              <div className="px-5 py-4 border-b border-[#E6E1D8] space-y-1.5">
-                <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                  PRISM RUBRIC SCORES
-                </div>
-                <p className="text-xs font-medium text-[#141413] leading-snug">
-                  Scores withheld (under 2 candidate turns)
-                </p>
-                <p className="text-[11px] text-[#5C5954] leading-relaxed">
-                  Complete at least 2 candidate responses to generate calibrated Role Fit, Communication, and Applied Round scores.
-                </p>
-              </div>
-            ) : (
-              <div className="px-5 py-4 border-b border-[#E6E1D8] flex flex-col gap-3.5">
-                {[
-                  {
-                    label: "Role Fit",
-                    pct: scorecard.scores.roleFit,
-                    conf: scorecard.confidences?.roleFit,
-                    probs: scorecard.probabilities?.roleFit,
-                    lead: true,
-                  },
-                  {
-                    label: "Communication",
-                    pct: scorecard.scores.communication,
-                    conf: scorecard.confidences?.communication,
-                    probs: scorecard.probabilities?.communication,
-                    lead: false,
-                  },
-                  {
-                    label: "Applied Round",
-                    pct: scorecard.scores.appliedRound,
-                    conf: scorecard.confidences?.appliedRound,
-                    probs: scorecard.probabilities?.appliedRound,
-                    lead: false,
-                  },
-                  {
-                    label: "Policy Match",
-                    pct: scorecard.scores.policyMatch,
-                    conf: undefined,
-                    probs: undefined,
-                    lead: false,
-                  },
-                ].map((metric) => {
-                  const pct = Math.max(0, Math.min(100, Math.round(metric.pct)));
-                  const hasHistogram =
-                    Array.isArray(metric.probs) && metric.probs.length === 5;
-                  return (
-                    <div key={metric.label} className="space-y-1.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="text-xs text-[#5C5954] truncate">
-                          {metric.label}
-                        </span>
-                        <div className="inline-flex items-center gap-2 shrink-0">
-                          <span className="font-mono text-xs font-medium text-[#141413] tabular-nums">
-                            {pct}%
-                            {metric.conf !== undefined && (
-                              <span className="ml-1.5 text-[10px] font-normal text-[#5C5954]">
-                                conf {Math.round(metric.conf * 100)}%
-                              </span>
-                            )}
+          {/* Scrollable Post-Call Body + Sibling Bottom Fade */}
+          <div className="relative flex-1 min-h-0 flex flex-col">
+            <div className="flex-1 min-h-0 lg:overflow-y-auto pb-5">
+              {!isShortCall && (
+                <div className="px-5 py-4 border-b border-[#E6E1D8] flex flex-col gap-3.5">
+                  {[
+                    {
+                      label: "Role Fit",
+                      pct: scorecard.scores.roleFit,
+                      conf: scorecard.confidences?.roleFit,
+                      probs: scorecard.probabilities?.roleFit,
+                      lead: true,
+                    },
+                    {
+                      label: "Communication",
+                      pct: scorecard.scores.communication,
+                      conf: scorecard.confidences?.communication,
+                      probs: scorecard.probabilities?.communication,
+                      lead: false,
+                    },
+                    {
+                      label: "Applied Round",
+                      pct: scorecard.scores.appliedRound,
+                      conf: scorecard.confidences?.appliedRound,
+                      probs: scorecard.probabilities?.appliedRound,
+                      lead: false,
+                    },
+                    {
+                      label: "Policy Match",
+                      pct: scorecard.scores.policyMatch,
+                      conf: undefined,
+                      probs: undefined,
+                      lead: false,
+                    },
+                  ].map((metric) => {
+                    const pct = Math.max(
+                      0,
+                      Math.min(100, Math.round(metric.pct)),
+                    );
+                    const hasHistogram =
+                      Array.isArray(metric.probs) && metric.probs.length === 5;
+                    return (
+                      <div key={metric.label} className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs text-[#5C5954] truncate">
+                            {metric.label}
                           </span>
-                          {hasHistogram && metric.probs && (
-                            <PrismProbHistogram
-                              bins={metric.probs}
-                              lead={metric.lead}
-                              label={metric.label}
-                            />
-                          )}
+                          <div className="inline-flex items-center gap-2 shrink-0">
+                            <span className="font-mono text-xs font-medium text-[#141413] tabular-nums">
+                              {pct}%
+                              {metric.conf !== undefined && (
+                                <span className="ml-1.5 text-[10px] font-normal text-[#5C5954]">
+                                  conf {Math.round(metric.conf * 100)}%
+                                </span>
+                              )}
+                            </span>
+                            {hasHistogram && metric.probs && (
+                              <PrismProbHistogram
+                                bins={metric.probs}
+                                lead={metric.lead}
+                                label={metric.label}
+                              />
+                            )}
+                          </div>
+                        </div>
+                        <div
+                          className="h-[2px] w-full bg-[#E6E1D8]"
+                          role="progressbar"
+                          aria-label={metric.label}
+                          aria-valuenow={pct}
+                          aria-valuemin={0}
+                          aria-valuemax={100}
+                        >
+                          <div
+                            className={`h-full transition-[width] duration-150 ${
+                              metric.lead ? "bg-[#E85D04]" : "bg-[#141413]"
+                            }`}
+                            style={{ width: `${pct}%` }}
+                          />
                         </div>
                       </div>
-                      <div
-                        className="h-[2px] w-full bg-[#E6E1D8]"
-                        role="progressbar"
-                        aria-label={metric.label}
-                        aria-valuenow={pct}
-                        aria-valuemin={0}
-                        aria-valuemax={100}
-                      >
-                        <div
-                          className={`h-full transition-[width] duration-150 ${
-                            metric.lead ? "bg-[#E85D04]" : "bg-[#141413]"
-                          }`}
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-
-            {scorecard.policyReasons.length > 0 && (
-              <div className="px-5 py-3.5 border-b border-[#E6E1D8] space-y-1.5">
-                <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                  POLICY REASONS
-                </div>
-                <ul className="space-y-1">
-                  {scorecard.policyReasons.map((reason) => (
-                    <li
-                      key={reason}
-                      className="text-xs text-[#5C5954] leading-snug"
-                    >
-                      · {reason}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            {/* Live Policy Flag Audit (comparing paper unknown -> live verified) */}
-            {auditFlags.length > 0 && (
-              <div className="px-5 py-3.5 border-b border-[#E6E1D8]">
-                <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                    POLICY FLAGS
-                  </span>
-                  <span className="font-mono text-[10px] text-[#5C5954]">
-                    ✓ / ? / ✕
-                  </span>
-                </div>
-                <ul className="divide-y divide-[#EFEAE2]">
-                  {auditFlags.map((flag) => {
-                    const paperStatus =
-                      candidate.facts?.criterionClaims?.[flag.criterionId]
-                        ?.status ??
-                      candidate.flags.find(
-                        (f) => f.criterionId === flag.criterionId,
-                      )?.status;
-                    const verifiedLive =
-                      paperStatus === "unknown" && flag.status === "true";
-                    return (
-                      <PolicyFlagRow
-                        key={flag.criterionId}
-                        flag={flag}
-                        verifiedLive={verifiedLive}
-                      />
                     );
                   })}
-                </ul>
-              </div>
-            )}
-
-            <div className="px-5 py-3.5 flex flex-col gap-3">
-              <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                VERBATIM EVIDENCE
-              </div>
-              {scorecard.quotes.length > 0 ? (
-                <div className="flex flex-col gap-3">
-                  {scorecard.quotes.map((quote) => (
-                    <blockquote
-                      key={quote}
-                      className="border-l-2 border-[#E85D04] pl-3.5 font-serif italic text-[14px] leading-relaxed text-[#141413]"
-                    >
-                      &ldquo;{quote}&rdquo;
-                    </blockquote>
-                  ))}
                 </div>
-              ) : (
-                <p className="text-xs text-[#5C5954]">
-                  No verbatim quotes captured yet.
-                </p>
               )}
+
+              {displayReasons.length > 0 && (
+                <div className="px-5 py-3.5 border-b border-[#E6E1D8] space-y-1.5">
+                  <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                    POLICY REASONS
+                  </div>
+                  <ul className="space-y-1">
+                    {displayReasons.map((reason) => (
+                      <li
+                        key={reason}
+                        className="text-xs text-[#5C5954] leading-snug"
+                      >
+                        · {reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {/* Live Policy Flag Audit (comparing paper unknown -> live verified) */}
+              {auditFlags.length > 0 && (
+                <div className="px-5 py-3.5 border-b border-[#E6E1D8]">
+                  <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
+                    <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                      POLICY FLAGS
+                    </span>
+                    <span className="font-mono text-[10px] text-[#5C5954]">
+                      ✓ / ? / ✕
+                    </span>
+                  </div>
+                  <ul className="divide-y divide-[#EFEAE2]">
+                    {auditFlags.map((flag) => {
+                      const paperStatus = candidate.facts
+                        ? (candidate.facts.criterionClaims?.[flag.criterionId]
+                            ?.status ?? "unknown")
+                        : undefined;
+                      const verifiedLive =
+                        paperStatus === "unknown" && flag.status === "true";
+                      return (
+                        <PolicyFlagRow
+                          key={`${candidate.id}-${flag.criterionId}`}
+                          flag={flag}
+                          verifiedLive={verifiedLive}
+                        />
+                      );
+                    })}
+                  </ul>
+                </div>
+              )}
+
+              <div className="px-5 py-3.5 flex flex-col gap-3">
+                <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                  VERBATIM EVIDENCE
+                </div>
+                {scorecard.quotes.length > 0 ? (
+                  <div className="flex flex-col gap-3">
+                    {scorecard.quotes.map((quote) => (
+                      <blockquote
+                        key={quote}
+                        className="border-l-2 border-[#E85D04] pl-3.5 font-serif italic text-[14px] leading-relaxed text-[#141413]"
+                      >
+                        &ldquo;{quote}&rdquo;
+                      </blockquote>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-xs text-[#5C5954]">
+                    No verbatim quotes captured yet.
+                  </p>
+                )}
+              </div>
             </div>
+
+            <div
+              aria-hidden="true"
+              className="hidden lg:block pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[#FAF8F5] to-transparent"
+            />
           </div>
         </>
       )}
 
-      {/* Working Dual Formula-Safe CSV Export Footer */}
-      <div className="shrink-0 px-5 py-3 border-t border-[#E6E1D8] flex flex-col gap-2">
+      {/* Compact Single-Row Formula-Safe CSV Export Footer */}
+      <div className="shrink-0 px-5 py-2.5 border-t border-[#E6E1D8] flex items-center gap-2">
         <button
           type="button"
           disabled={!canExportResults}
           onClick={onExportResultsCsv}
-          className={`w-full inline-flex items-center justify-center gap-2 py-2 px-3 rounded-[5px] border text-xs font-mono uppercase tracking-[0.08em] transition-colors duration-150 ${
+          title="Export all candidates and scores as formula-safe CSV"
+          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-[5px] border text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap transition-colors duration-150 ${
             canExportResults
               ? "border-[#141413] text-[#141413] bg-[#FFFFFF] hover:bg-[#141413] hover:text-[#FAF8F5] cursor-pointer"
               : "border-[#D6CFC2] text-[#5C5954] bg-transparent cursor-not-allowed"
           }`}
         >
           <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          Export Results CSV
+          <span className="truncate">Results CSV</span>
         </button>
 
         <button
           type="button"
           disabled={!canExportRetry}
           onClick={onExportRetryCsv}
-          className={`w-full inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-[4px] border text-[10.5px] font-mono uppercase tracking-[0.06em] transition-colors duration-150 ${
+          title="Export unscreened and Hold candidates queued for follow-up"
+          className={`shrink-0 inline-flex items-center justify-center py-2 px-2.5 rounded-[5px] border text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap transition-colors duration-150 tabular-nums ${
             canExportRetry
               ? "border-[#E6E1D8] text-[#B84700] bg-transparent hover:border-[#141413] cursor-pointer"
               : "border-[#EFEAE2] text-[#5C5954]/60 bg-transparent cursor-not-allowed"
           }`}
         >
-          <span>Retry Queue CSV ({String(retryCount).padStart(2, "0")})</span>
+          Retry CSV ({String(retryCount).padStart(2, "0")})
         </button>
       </div>
     </section>

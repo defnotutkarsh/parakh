@@ -196,3 +196,69 @@ export function checkRequestRateLimit(params: {
     nowMs: params.nowMs,
   });
 }
+
+// --- Bulbul TTS Speakable Guard & 64-Entry `!isByok` LRU Cache ---
+
+export const TTS_CACHE_MAX_ENTRIES = 64;
+
+const SPEAKABLE_CHAR_RE = /[\p{L}\p{N}]/u;
+
+/**
+ * Ensures TTS payloads contain at least one letter or digit in any Unicode script
+ * so bare punctuation ("..." or "?") never triggers a Bulbul HTTP 400.
+ */
+export function isSpeakableText(text: string): boolean {
+  return SPEAKABLE_CHAR_RE.test(text);
+}
+
+export interface CachedTtsAudio {
+  audioBase64: string;
+  speaker: string;
+}
+
+/**
+ * Bounded 64-entry LRU cache for Bulbul MP3 audio.
+ * Strictly bypassed whenever `isByok === true` so invalid BYOK keys always reach
+ * Sarvam upstream and surface HTTP 401 instead of returning stale demo audio.
+ */
+export class TtsAudioLruCache {
+  private readonly store = new Map<string, CachedTtsAudio>();
+  private readonly maxEntries: number;
+
+  constructor(maxEntries: number = TTS_CACHE_MAX_ENTRIES) {
+    this.maxEntries = Math.max(1, maxEntries);
+  }
+
+  get(key: string, isByok: boolean): CachedTtsAudio | null {
+    if (isByok) return null;
+    const hit = this.store.get(key);
+    if (!hit) return null;
+    // Refresh recency for true LRU eviction
+    this.store.delete(key);
+    this.store.set(key, hit);
+    return hit;
+  }
+
+  set(key: string, value: CachedTtsAudio, isByok: boolean): void {
+    if (isByok) return;
+    if (this.store.has(key)) {
+      this.store.delete(key);
+    } else if (this.store.size >= this.maxEntries) {
+      const oldestKey = this.store.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.store.delete(oldestKey);
+      }
+    }
+    this.store.set(key, value);
+  }
+
+  get size(): number {
+    return this.store.size;
+  }
+
+  clear(): void {
+    this.store.clear();
+  }
+}
+
+export const defaultTtsCache = new TtsAudioLruCache(TTS_CACHE_MAX_ENTRIES);

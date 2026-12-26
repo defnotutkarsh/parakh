@@ -24,7 +24,7 @@ export function ByokDrawer({
 
   return (
     <div className="bg-[#FFFFFF] border-b border-[#E6E1D8]">
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-2 flex-1 min-w-0">
           <label
             htmlFor="parakh-byok-input"
@@ -61,7 +61,7 @@ export function ByokDrawer({
           </div>
 
           <span className="font-mono text-[11px] text-[#5C5954]">
-            Memory only · sent via x-sarvam-key · never stored
+            Memory only · never stored · Unlocks 14 turns/call
           </span>
         </div>
 

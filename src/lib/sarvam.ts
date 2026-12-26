@@ -1,3 +1,4 @@
+import { defaultTtsCache, isSpeakableText } from "./ratelimit";
 import {
   BYOK_HEADER,
   LANGUAGE_PRESETS,
@@ -8,15 +9,21 @@ import {
 
 const SARVAM_BASE = "https://api.sarvam.ai";
 
+// Worst-case voice-turn chain: stt (9s) + prism (5s) + chat (11s) + tts (8s) = 33s
+// Even with one 5xx retry (+~4s), stays <= 38s, safely under Vercel's 60s maxDuration.
 const DEFAULT_TIMEOUTS_MS = {
-  chat: 25_000,
-  prism: 10_000,
-  tts: 15_000,
-  stt: 20_000,
-  docAiCreate: 20_000,
-  docAiStatus: 10_000,
-  docAiResults: 15_000,
+  chat: 11_000,
+  prism: 5_000,
+  tts: 8_000,
+  stt: 9_000,
+  docAiCreate: 10_000,
+  docAiStatus: 5_000,
+  docAiResults: 8_000,
 } as const;
+
+const DOC_AI_POLL_SCHEDULE_MS = [350, 450, 600, 750, 900, 1000] as const;
+const DOC_AI_MAX_ELAPSED_MS = 32_000;
+const RETRY_5XX_BACKOFF_MS = 300;
 
 export interface TimedResult<T> {
   data: T;
@@ -187,52 +194,73 @@ async function sarvamFetchJson(params: {
   timeoutMs: number;
   label: string;
   isByok: boolean;
+  maxRetries?: number;
 }): Promise<unknown> {
-  let res: Response;
-  try {
-    res = await fetch(params.url, {
-      ...params.init,
-      signal: AbortSignal.timeout(params.timeoutMs),
-    });
-  } catch (err) {
-    if (isTimeoutOrAbort(err)) {
-      throw new SarvamApiError(
-        504,
-        "UPSTREAM_TIMEOUT",
-        `${params.label} timed out after ${Math.round(params.timeoutMs / 1000)}s.`,
-      );
+  const maxRetries = params.maxRetries ?? 1;
+
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(params.url, {
+        ...params.init,
+        signal: AbortSignal.timeout(params.timeoutMs),
+      });
+    } catch (err) {
+      if (isTimeoutOrAbort(err)) {
+        throw new SarvamApiError(
+          504,
+          "UPSTREAM_TIMEOUT",
+          `${params.label} timed out after ${Math.round(params.timeoutMs / 1000)}s.`,
+        );
+      }
+      const detail = err instanceof Error ? err.message : "Network error";
+      throw new SarvamApiError(502, "UPSTREAM_ERROR", `${params.label} request failed: ${detail}`);
     }
-    const detail = err instanceof Error ? err.message : "Network error";
-    throw new SarvamApiError(502, "UPSTREAM_ERROR", `${params.label} request failed: ${detail}`);
+
+    const text = await res.text();
+    if (!res.ok) {
+      const snippet = text.slice(0, 300);
+      if (res.status >= 500 && attempt < maxRetries) {
+        await new Promise((r) => setTimeout(r, RETRY_5XX_BACKOFF_MS));
+        continue;
+      }
+      if (res.status === 401 || res.status === 403) {
+        throw new SarvamApiError(
+          401,
+          params.isByok ? "INVALID_BYOK_KEY" : "UPSTREAM_AUTH_ERROR",
+          params.isByok
+            ? `${params.label} rejected your BYOK key (HTTP ${res.status}). Check your key and try again.`
+            : `${params.label} rejected server credentials (HTTP ${res.status}).`,
+          { canUseByok: true },
+        );
+      }
+      if (res.status === 402) {
+        throw new SarvamApiError(
+          402,
+          "UPSTREAM_RATE_LIMITED",
+          params.isByok
+            ? `${params.label} reported insufficient credits on your BYOK key (HTTP 402).`
+            : `${params.label} demo credits are temporarily exhausted (HTTP 402). Add your own Sarvam API key in BYOK settings to continue.`,
+          { canUseByok: true },
+        );
+      }
+      if (res.status === 429) {
+        const retryAfterSec = parseRetryAfter(res.headers.get("retry-after"));
+        throw new SarvamApiError(
+          429,
+          "UPSTREAM_RATE_LIMITED",
+          `${params.label} rate limit exceeded. Try again shortly or provide your own Sarvam API key.`,
+          { retryAfterSec, canUseByok: !params.isByok },
+        );
+      }
+      const status = res.status >= 500 ? 502 : res.status;
+      throw new SarvamApiError(status, "UPSTREAM_ERROR", `${params.label} HTTP ${res.status}: ${snippet}`);
+    }
+
+    return parseJsonSafe(text, params.label);
   }
 
-  const text = await res.text();
-  if (!res.ok) {
-    const snippet = text.slice(0, 300);
-    if (res.status === 401 || res.status === 403) {
-      throw new SarvamApiError(
-        401,
-        params.isByok ? "INVALID_BYOK_KEY" : "UPSTREAM_AUTH_ERROR",
-        params.isByok
-          ? `${params.label} rejected your BYOK key (HTTP ${res.status}). Check your key and try again.`
-          : `${params.label} rejected server credentials (HTTP ${res.status}).`,
-        { canUseByok: true },
-      );
-    }
-    if (res.status === 429) {
-      const retryAfterSec = parseRetryAfter(res.headers.get("retry-after"));
-      throw new SarvamApiError(
-        429,
-        "UPSTREAM_RATE_LIMITED",
-        `${params.label} rate limit exceeded. Try again shortly or provide your own Sarvam API key.`,
-        { retryAfterSec, canUseByok: !params.isByok },
-      );
-    }
-    const status = res.status >= 500 ? 502 : res.status;
-    throw new SarvamApiError(status, "UPSTREAM_ERROR", `${params.label} HTTP ${res.status}: ${snippet}`);
-  }
-
-  return parseJsonSafe(text, params.label);
+  throw new SarvamApiError(502, "UPSTREAM_ERROR", `${params.label} failed after retry.`);
 }
 
 export interface ChatMessage {
@@ -442,10 +470,32 @@ export async function sarvamTts(params: {
 }): Promise<TimedResult<{ audioBase64: string; audioMimeType: "audio/mpeg"; speaker: string }>> {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
+  const trimmedText = params.text.trim();
+  if (!isSpeakableText(trimmedText)) {
+    throw new SarvamApiError(
+      400,
+      "BAD_REQUEST",
+      "TTS input contains no speakable letters or numbers.",
+    );
+  }
+
   const preset = LANGUAGE_PRESETS[params.language] ?? LANGUAGE_PRESETS.hinglish;
   const speaker = params.speaker ?? preset.speaker;
   const pace = params.pace ?? preset.pace ?? 1.03;
   const temperature = params.temperature ?? preset.temperature ?? 0.65;
+
+  const cacheKey = `${preset.ttsLanguageCode}|${speaker}|${pace}|${temperature}|${trimmedText}`;
+  const cached = defaultTtsCache.get(cacheKey, isByok);
+  if (cached) {
+    return {
+      data: {
+        audioBase64: cached.audioBase64,
+        audioMimeType: "audio/mpeg",
+        speaker: cached.speaker,
+      },
+      latencyMs: 0,
+    };
+  }
 
   const raw = await sarvamFetchJson({
     url: `${SARVAM_BASE}/text-to-speech`,
@@ -457,7 +507,7 @@ export async function sarvamTts(params: {
       },
       body: JSON.stringify({
         model: "bulbul:v4-flash",
-        text: params.text,
+        text: trimmedText,
         target_language_code: preset.ttsLanguageCode,
         speaker,
         pace,
@@ -475,6 +525,9 @@ export async function sarvamTts(params: {
   if (!audioBase64) {
     throw new SarvamApiError(502, "UPSTREAM_ERROR", "Bulbul v4-flash returned no audio payload.");
   }
+
+  defaultTtsCache.set(cacheKey, { audioBase64, speaker }, isByok);
+
   return {
     data: {
       audioBase64,
@@ -631,8 +684,7 @@ export async function sarvamParseDocument(params: {
   fileName: string;
   languageCode?: string;
   apiKey?: string | null;
-  maxPolls?: number;
-  pollIntervalMs?: number;
+  maxDurationMs?: number;
 }): Promise<TimedResult<{ jobId: string; text: string; pageCount: number; rawResults: unknown }>> {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
@@ -667,17 +719,26 @@ export async function sarvamParseDocument(params: {
 
   let completed = DOC_AI_DONE_STATES.has(initialState);
   let lastState = initialState || "pending";
-  const maxPolls = params.maxPolls ?? 25;
-  const pollIntervalMs = params.pollIntervalMs ?? 800;
+  const maxElapsedMs = params.maxDurationMs ?? DOC_AI_MAX_ELAPSED_MS;
+  let pollIdx = 0;
 
-  for (let i = 0; !completed && i < maxPolls; i++) {
-    await new Promise((r) => setTimeout(r, pollIntervalMs));
+  while (!completed && performance.now() - t0 < maxElapsedMs) {
+    const delayMs =
+      DOC_AI_POLL_SCHEDULE_MS[
+        Math.min(pollIdx, DOC_AI_POLL_SCHEDULE_MS.length - 1)
+      ];
+    const remainingMs = maxElapsedMs - (performance.now() - t0);
+    if (remainingMs <= 0) break;
+    await new Promise((r) => setTimeout(r, Math.min(delayMs, remainingMs)));
+    pollIdx += 1;
+
     const st = (await sarvamFetchJson({
       url: `${SARVAM_BASE}/doc-ai/v1/job/${jobId}/status`,
       init: { method: "GET", headers },
       timeoutMs: DEFAULT_TIMEOUTS_MS.docAiStatus,
       label: "Sarvam Doc AI status",
       isByok,
+      maxRetries: 0,
     })) as { status?: unknown; job_state?: unknown; error?: unknown; message?: unknown };
 
     lastState = String(st?.status ?? st?.job_state ?? "").toLowerCase();
@@ -699,7 +760,7 @@ export async function sarvamParseDocument(params: {
     throw new SarvamApiError(
       504,
       "DOC_AI_TIMEOUT",
-      `Sarvam Doc AI job ${jobId} timed out after ${maxPolls} polls (last state: ${lastState}).`,
+      `Sarvam Doc AI job ${jobId} timed out after ${Math.round((performance.now() - t0) / 1000)}s (last state: ${lastState}).`,
     );
   }
 
