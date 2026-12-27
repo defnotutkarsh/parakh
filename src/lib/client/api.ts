@@ -9,6 +9,8 @@ import {
   type ParseResumeResponse,
   type ScorecardRequest,
   type ScorecardResponse,
+  type TranslateRequest,
+  type TranslateResponse,
   type VoiceTurnResponse,
   type VoiceTurnSessionState,
   type VoiceTurnStartRequest,
@@ -224,4 +226,46 @@ export async function scorecardApi(
     throw await parseApiError(res);
   }
   return (await res.json()) as ScorecardResponse;
+}
+
+const CLIENT_TRANSLATE_CACHE_LIMIT = 64;
+const clientTranslateCache = new Map<string, TranslateResponse>();
+
+export async function translateTextApi(
+  payload: TranslateRequest,
+  byokKey: string,
+): Promise<TranslateResponse> {
+  const trimmedKey = byokKey.trim();
+  const cacheKey = `${trimmedKey ? "byok" : "server"}|${payload.model ?? "mayura:v1"}|${payload.sourceLanguage ?? "auto"}|${payload.targetLanguage}|${payload.mode ?? "modern-colloquial"}|${payload.text}`;
+
+  if (!trimmedKey) {
+    const cached = clientTranslateCache.get(cacheKey);
+    if (cached) {
+      return { ...cached, cached: true };
+    }
+  }
+
+  const res = await fetch("/api/translate", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...buildAuthHeaders(byokKey),
+    },
+    body: JSON.stringify(payload),
+  });
+
+  if (!res.ok) {
+    throw await parseApiError(res);
+  }
+  const data = (await res.json()) as TranslateResponse;
+
+  if (!trimmedKey) {
+    if (clientTranslateCache.size >= CLIENT_TRANSLATE_CACHE_LIMIT) {
+      const oldestKey = clientTranslateCache.keys().next().value;
+      if (oldestKey !== undefined) clientTranslateCache.delete(oldestKey);
+    }
+    clientTranslateCache.set(cacheKey, data);
+  }
+
+  return data;
 }

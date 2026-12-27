@@ -21,10 +21,27 @@ const jetbrainsMono = JetBrains_Mono({
   weight: ["400", "500", "600"],
 });
 
+const SITE_TITLE = "Parakh (परख) — A Fair Voice Chance for Every Applicant";
+const SITE_DESCRIPTION =
+  "Freshers apply to 50+ roles and get ghosted by keyword ATS filters. Parakh gives every applicant a real voice screen in their own Indian language, turning missing resume details into live follow-up questions instead of silent rejects. Powered by Sarvam AI.";
+
 export const metadata: Metadata = {
-  title: "Parakh (परख) — Voice Hiring Screener",
-  description:
-    "Voice-first hiring discernment for Bharat. Custom JD policy compilation, Document AI resume extraction, live Hindi and regional voice screening, and structured scorecards powered by Sarvam AI.",
+  metadataBase: new URL("https://parakh-voice.vercel.app"),
+  title: SITE_TITLE,
+  description: SITE_DESCRIPTION,
+  openGraph: {
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+    url: "https://parakh-voice.vercel.app",
+    siteName: "Parakh (परख)",
+    locale: "en_IN",
+    type: "website",
+  },
+  twitter: {
+    card: "summary",
+    title: SITE_TITLE,
+    description: SITE_DESCRIPTION,
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {

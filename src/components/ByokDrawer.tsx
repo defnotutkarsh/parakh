@@ -24,17 +24,20 @@ export function ByokDrawer({
 
   return (
     <div className="bg-[#FFFFFF] border-b border-[#E6E1D8]">
-      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 text-xs">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 flex-1 min-w-0">
+      <div className="max-w-[1600px] mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-2.5 text-xs">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-x-3 gap-y-2 flex-1 min-w-0">
           <label
             htmlFor="parakh-byok-input"
-            className="inline-flex items-center gap-1.5 font-mono text-[10px] font-medium tracking-[0.12em] uppercase text-[#5C5954] shrink-0"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-[#141413] shrink-0"
           >
-            <KeyRound className="w-3.5 h-3.5 stroke-[#E85D04] shrink-0" />
-            Sarvam Key
+            <KeyRound
+              className="w-3.5 h-3.5 stroke-[#E85D04] shrink-0"
+              aria-hidden="true"
+            />
+            Optional: use your own Sarvam API key
           </label>
 
-          <div className="relative flex items-center w-full sm:w-72">
+          <div className="relative flex items-center w-full sm:w-64">
             <input
               id="parakh-byok-input"
               type={revealed ? "text" : "password"}
@@ -43,7 +46,7 @@ export function ByokDrawer({
               placeholder="sk_..."
               autoComplete="off"
               spellCheck={false}
-              aria-label="Bring-your-own Sarvam API key"
+              aria-label="Optional Sarvam API key"
               className="w-full h-8 pl-2.5 pr-8 rounded-[5px] border border-[#E6E1D8] bg-[#FAF8F5] font-mono text-xs text-[#141413] placeholder:text-[#5C5954]/60 focus:bg-[#FFFFFF] focus:border-[#141413] focus:outline-none transition-colors duration-150"
             />
             <button
@@ -60,9 +63,10 @@ export function ByokDrawer({
             </button>
           </div>
 
-          <span className="font-mono text-[11px] text-[#5C5954]">
-            Memory only · never stored · Unlocks 14 turns/call
-          </span>
+          <p className="text-[11.5px] leading-snug text-[#5C5954]">
+            Parakh works out of the box for short demos. Paste your Sarvam key
+            for longer calls (up to 14 turns). Held only in memory for this tab.
+          </p>
         </div>
 
         <div className="flex items-center justify-end gap-3 shrink-0">
@@ -79,10 +83,10 @@ export function ByokDrawer({
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close BYOK drawer"
+            aria-label="Close API key settings"
             className="inline-flex items-center gap-1 px-2 py-1 rounded-[4px] border border-[#E6E1D8] text-[11px] font-medium text-[#5C5954] hover:text-[#141413] hover:border-[#141413] transition-colors duration-150 cursor-pointer"
           >
-            <X className="w-3 h-3" />
+            <X className="w-3 h-3" aria-hidden="true" />
             Close
           </button>
         </div>

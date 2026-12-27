@@ -115,7 +115,7 @@ const VAD_POST_PLAYBACK_COOLDOWN_MS = 300;
 const VAD_LISTEN_CONSECUTIVE_TICKS = 2; // ~120ms onset
 const VAD_BARGE_CONSECUTIVE_TICKS = 2; // ~120ms sustained human barge-in
 const VAD_MIN_SPEECH_MS = 400;
-const VAD_SILENCE_HOLD_MS = 850;
+const VAD_SILENCE_HOLD_MS = 650;
 
 const PCM_WORKLET_PROCESSOR_NAME = "parakh-pcm-tap";
 const PCM_WORKLET_CODE = `

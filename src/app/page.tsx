@@ -52,6 +52,13 @@ import { computeResumeCacheKey } from "@/lib/client/hash";
 import { StudioHeader } from "@/components/StudioHeader";
 import { ByokDrawer } from "@/components/ByokDrawer";
 import {
+  FairChanceGuide,
+  getClientGuideDismissedSnapshot,
+  getServerGuideDismissedSnapshot,
+  setGuideDismissed,
+  subscribeGuideDismissed,
+} from "@/components/FairChanceGuide";
+import {
   CampaignBar,
   type StudioViewMode,
 } from "@/components/CampaignBar";
@@ -79,6 +86,11 @@ export default function ParakhStudioPage() {
     subscribeTranscriptCache,
     getClientTranscriptCacheSnapshot,
     getServerTranscriptCacheSnapshot,
+  );
+  const guideDismissed = useSyncExternalStore(
+    subscribeGuideDismissed,
+    getClientGuideDismissedSnapshot,
+    getServerGuideDismissedSnapshot,
   );
 
   // BYOK key stays strictly in React memory (never persisted to localStorage)
@@ -144,6 +156,9 @@ export default function ParakhStudioPage() {
       ...(latency.llmMs && latency.llmMs > 0 ? { llmMs: latency.llmMs } : {}),
       ...(latency.bulbulMs && latency.bulbulMs > 0
         ? { bulbulMs: latency.bulbulMs }
+        : {}),
+      ...(latency.translateMs && latency.translateMs > 0
+        ? { translateMs: latency.translateMs }
         : {}),
       ...(latency.cachedTokens !== undefined && latency.cachedTokens > 0
         ? { cachedTokens: latency.cachedTokens }
@@ -266,6 +281,15 @@ export default function ParakhStudioPage() {
     scorecardJustLanded && voiceSession.callStatus === "complete";
   const isVoiceFocusActive = isCallLive;
   const byokActive = byokKey.trim().length > 0;
+  const showGuide = viewMode === "recruiter" && !isCallLive && !guideDismissed;
+
+  const handleToggleGuide = () => {
+    setGuideDismissed(!guideDismissed);
+  };
+
+  const handleDismissGuide = () => {
+    setGuideDismissed(true);
+  };
 
   const mutateActiveCampaign = (
     updater: (camp: CampaignRecord) => CampaignRecord,
@@ -394,6 +418,15 @@ export default function ParakhStudioPage() {
       selectedCandidateId: sampleCandidates[0]?.id ?? null,
       isSample: true,
     }));
+  };
+
+  const handleTryDemoCall = () => {
+    setMobileTab("voice");
+    if (!selectedCandidate || !activeCampaign.compiledJd) {
+      handleLoadSampleIntoActive();
+      return;
+    }
+    void voiceSession.startCall();
   };
 
   const handleClearToCustom = () => {
@@ -668,6 +701,8 @@ export default function ParakhStudioPage() {
         byokOpen={byokOpen}
         byokActive={byokActive}
         onToggleByok={() => setByokOpen((v) => !v)}
+        guideOpen={showGuide}
+        onToggleGuide={isCallLive ? undefined : handleToggleGuide}
         candidateView={viewMode === "candidate"}
       >
         <ByokDrawer
@@ -692,6 +727,13 @@ export default function ParakhStudioPage() {
         onViewModeChange={handleViewModeChange}
       />
 
+      {showGuide && (
+        <FairChanceGuide
+          onTryDemoCall={handleTryDemoCall}
+          onDismiss={handleDismissGuide}
+        />
+      )}
+
       {viewMode === "recruiter" && (
         <nav
           aria-label="Studio workspace sections"
@@ -701,10 +743,10 @@ export default function ParakhStudioPage() {
             [
               {
                 id: "roster" as const,
-                label: `01 Roster (${activeCampaign.candidates.length})`,
+                label: `1. People (${activeCampaign.candidates.length})`,
               },
-              { id: "voice" as const, label: "02 Voice" },
-              { id: "dossier" as const, label: "03 Dossier" },
+              { id: "voice" as const, label: "2. Call" },
+              { id: "dossier" as const, label: "3. Summary" },
             ] as const
           ).map((tab) => {
             const active = mobileTab === tab.id;
@@ -764,6 +806,8 @@ export default function ParakhStudioPage() {
               <JdColumn
                 jdText={activeCampaign.jdText}
                 compiledJd={activeCampaign.compiledJd}
+                language={activeCampaign.language}
+                byokKey={byokKey}
                 isSampleCampaign={Boolean(activeCampaign.isSample)}
                 isCompiling={isCompiling}
                 compileError={compileError}
@@ -777,6 +821,9 @@ export default function ParakhStudioPage() {
                 onLoadSample={handleLoadSampleIntoActive}
                 onClearToCustom={handleClearToCustom}
                 onUpdateCompiledJd={handleUpdateCompiledJd}
+                onTranslateLatency={(ms) =>
+                  handleVoiceLatencyUpdate({ translateMs: ms })
+                }
                 onOpenByok={() => setByokOpen(true)}
               />
               <CandidateRoster
@@ -814,8 +861,12 @@ export default function ParakhStudioPage() {
             }
             latency={liveLatency}
             byokActive={byokActive}
+            byokKey={byokKey}
             hasNextCandidate={activeCampaign.candidates.length > 1}
             onNextCandidate={handleNextCandidate}
+            onTranslateLatency={(ms) =>
+              handleVoiceLatencyUpdate({ translateMs: ms })
+            }
             onOpenByok={() => setByokOpen(true)}
             hiddenOnMobile={mobileTab !== "voice"}
           />
@@ -832,6 +883,8 @@ export default function ParakhStudioPage() {
               roleTitle={
                 activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name
               }
+              language={activeCampaign.language}
+              byokKey={byokKey}
               totalCandidates={activeCampaign.candidates.length}
               retryCount={kpis.retry}
               isScoring={isScoring && voiceSession.callStatus !== "speaking"}
@@ -840,6 +893,9 @@ export default function ParakhStudioPage() {
               hiddenOnMobile={mobileTab !== "dossier"}
               onExportResultsCsv={handleExportResultsCsv}
               onExportRetryCsv={handleExportRetryCsv}
+              onTranslateLatency={(ms) =>
+                handleVoiceLatencyUpdate({ translateMs: ms })
+              }
               onOpenByok={() => setByokOpen(true)}
             />
           </div>

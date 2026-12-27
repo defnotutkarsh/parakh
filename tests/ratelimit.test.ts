@@ -23,6 +23,7 @@ describe("SlidingWindowRateLimiter", () => {
       "parse-resume": { maxRequests: 2, windowMs: 10_000 },
       "compile-jd": { maxRequests: 2, windowMs: 10_000 },
       scorecard: { maxRequests: 2, windowMs: 10_000 },
+      translate: { maxRequests: 2, windowMs: 10_000 },
     });
 
     const r1 = limiter.check({ ip: "10.0.0.1", bucket: "voice-turn", isByok: false, nowMs: 1000 });
@@ -51,6 +52,7 @@ describe("SlidingWindowRateLimiter", () => {
       "parse-resume": { maxRequests: 1, windowMs: 60_000 },
       "compile-jd": { maxRequests: 1, windowMs: 60_000 },
       scorecard: { maxRequests: 1, windowMs: 60_000 },
+      translate: { maxRequests: 1, windowMs: 60_000 },
     });
 
     for (let i = 0; i < 5; i++) {
@@ -58,6 +60,11 @@ describe("SlidingWindowRateLimiter", () => {
       assert.equal(res.allowed, true);
       assert.equal(res.bypassedByByok, true);
     }
+
+    // Translate bucket enforces per-IP demo cap and bypasses when BYOK is active
+    assert.equal(limiter.check({ ip: "10.0.0.8", bucket: "translate", isByok: false, nowMs: 1000 }).allowed, true);
+    assert.equal(limiter.check({ ip: "10.0.0.8", bucket: "translate", isByok: false, nowMs: 1001 }).allowed, false);
+    assert.equal(limiter.check({ ip: "10.0.0.8", bucket: "translate", isByok: true, nowMs: 1002 }).allowed, true);
   });
 });
 
@@ -110,6 +117,12 @@ describe("Bulbul TTS speakable guard & !isByok LRU cache", () => {
     assert.equal(isSpeakableText("नमस्ते"), true);
     assert.equal(isSpeakableText("தமிழ்"), true);
     assert.equal(isSpeakableText("ಕನ್ನಡ"), true);
+    assert.equal(isSpeakableText("తెలుగు"), true);
+    assert.equal(isSpeakableText("বাংলা"), true);
+    assert.equal(isSpeakableText("ગુજરાતી"), true);
+    assert.equal(isSpeakableText("മലയാളം"), true);
+    assert.equal(isSpeakableText("ਪੰਜਾਬੀ"), true);
+    assert.equal(isSpeakableText("ଓଡ଼ିଆ"), true);
     assert.equal(isSpeakableText("999"), true);
   });
 

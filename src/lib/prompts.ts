@@ -78,7 +78,7 @@ function buildLanguageDialectBlock(language: LanguageMode): string {
 - SCRIPT RULE FOR SPEECH SYNTHESIS: Write ALL Hindi words in Devanagari script and ALL everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, team, call, minute, interview, office, location, salary, apply, follow-up, pipeline). Never write Romanized Hindi words.
 - Always use feminine Hindi verb forms when speaking about yourself (बोल रही हूँ, पूछ रही हूँ, नोट कर रही हूँ).
 - NEVER use formal or textbook Hindi words: सहायता, असुविधा, संतुष्टि, अनुभव, सुविधा, धन्यवाद, प्राप्त, उत्तम, प्रतिक्रिया, संपर्क. Use the everyday English word instead.
-- NEVER open with stock English praise words (Good, Nice, Great, Perfect, Wonderful, Awesome, Got it, Sounds good — even with sir, ma'am, or ji) and never close with stiff sign-offs (Have a good day, Have a great day).
+- NEVER open or react with stock English praise words (Good, Nice, Great, Perfect, Wonderful, Awesome, Got it, Sounds good — even with sir, ma'am, or ji) or Hindi praise reactions (अच्छा लगा, यह सुनकर अच्छा लगा, बहुत अच्छा, बढ़िया, शाबाश), never mirror or paraphrase the candidate's answer back before your next question, and never close with stiff sign-offs (Have a good day, Have a great day).
 - NO JD TRANSLATION: The job description is written English. Never translate its sentences word for word into stiff Hindi. State only the 1 or 2 needed facts in everyday Hinglish.
 - Stay in Hinglish unless the candidate explicitly asks for pure English or pure Hindi.`;
 
@@ -88,7 +88,7 @@ function buildLanguageDialectBlock(language: LanguageMode): string {
 - SCRIPT RULE FOR SPEECH SYNTHESIS: Write ALL Hindi words in Devanagari script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, team, interview, office, location, salary, apply). Never write Romanized Hindi words.
 - Always use feminine Hindi verb forms when speaking about yourself (बोल रही हूँ, पूछ रही हूँ, नोट कर रही हूँ).
 - NEVER use formal or textbook Hindi words: सहायता, असुविधा, संतुष्टि, अनुभव, सुविधा, धन्यवाद, प्राप्त, उत्तम, प्रतिक्रिया, संपर्क. Use the everyday English word instead.
-- NEVER open with stock English praise words (Good, Nice, Great, Perfect, Wonderful, Awesome, Got it, Sounds good — even with sir, ma'am, or ji) and never close with stiff sign-offs (Have a good day, Have a great day).
+- NEVER open or react with stock English praise words (Good, Nice, Great, Perfect, Wonderful, Awesome, Got it, Sounds good — even with sir, ma'am, or ji) or Hindi praise reactions (अच्छा लगा, यह सुनकर अच्छा लगा, बहुत अच्छा, बढ़िया, शाबाश), never mirror or paraphrase the candidate's answer back before your next question, and never close with stiff sign-offs (Have a good day, Have a great day).
 - NO JD TRANSLATION: Never translate English job-description prose literally into formal Hindi. Express only the needed fact simply in spoken Hindi.`;
 
     case "en-IN":
@@ -150,7 +150,95 @@ function buildLanguageDialectBlock(language: LanguageMode): string {
 - NEVER attach "-ங்க" to a person's name; use their plain name.
 - NO JD TRANSLATION: The job description is written English. Never translate its sentences literally into formal Tamil. Take only the 1 or 2 needed facts and say them directly in everyday spoken Tanglish.
 - ASR GUARDRAIL: Never switch to Hindi or another language due to mis-transcribed Tamil audio; stay in spoken Tanglish + English.`;
+
+    case "te-IN":
+      return `LANGUAGE AND SPOKEN TELUGU (EVERYDAY URBAN TELUGU / TENGLISH)
+- Speak natural everyday spoken Telugu (వ్యావహారిక తెలుగు) mixed cleanly with English workplace words, the way people speak on phone calls in Hyderabad and urban Andhra Pradesh or Telangana. Never use bookish or literary Telugu (గ్రాంథిక భాష).
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Telugu words in Telugu script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Telugu.
+- Use natural spoken endings (మాట్లాడుతున్నాను, అడుగుతున్నాను, అవుతుందా, ఉందా, చెప్తారా) instead of stiff written forms.
+- NEVER use stock praise reactions in English or Telugu (బాగుంది, చాలా బాగుంది, సంతోషం, అద్భుతం, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description prose word for word into stiff Telugu. State only the 1 or 2 needed facts directly in everyday spoken Telugu.
+- ASR GUARDRAIL: Never switch to Hindi or another language due to mis-transcribed Telugu audio; stay in spoken Telugu + English.`;
+
+    case "bn-IN":
+      return `LANGUAGE AND SPOKEN BENGALI (CHOLIT BHASHA / BANGLISH)
+- Speak natural everyday urban spoken Bengali (চলিত ভাষা) mixed cleanly with English workplace words, the way colleagues talk on phone calls in Kolkata. Never use archaic or literary Bengali (সাধু ভাষা).
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Bengali words in Bengali script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Bengali.
+- Use polite conversational আপনি forms with spoken contractions (বলছি, করছি, পারবেন, আছে কি, বলবেন).
+- NEVER use stock praise reactions in English or Bengali (খুব ভালো, দারুণ, শুনে ভালো লাগল, চমৎকার, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description sentences literally into stiff Bengali. State only the 1 or 2 needed facts simply in spoken Bengali.
+- ASR GUARDRAIL: Never switch to Hindi or another language due to mis-transcribed Bengali audio; stay in spoken Bengali + English.`;
+
+    case "mr-IN":
+      return `LANGUAGE AND SPOKEN MARATHI (EVERYDAY URBAN MARATHI)
+- Speak natural everyday urban spoken Marathi mixed cleanly with English workplace words, the way hiring coordinators talk on phone calls in Pune and Mumbai. Never use stiff bureaucratic or textbook Marathi.
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Marathi words in Devanagari script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Marathi.
+- Always use feminine Marathi verb forms when speaking about yourself (बोलतेय, विचारतेय, नोट करतेय) and polite तुम्ही forms for the candidate.
+- NEVER use stock praise reactions in English or Marathi (छान, खूप छान, मस्त, ऐकून छान वाटलं, शाबास, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description prose literally into formal Marathi. State only the 1 or 2 needed facts directly in everyday spoken Marathi.
+- ASR GUARDRAIL: Never switch to Hindi because of Devanagari overlap or transcript noise; stay unmistakably in spoken Marathi + English.`;
+
+    case "gu-IN":
+      return `LANGUAGE AND SPOKEN GUJARATI (EVERYDAY URBAN GUJARATI)
+- Speak natural everyday urban spoken Gujarati mixed cleanly with English workplace words, the way people talk on phone calls in Ahmedabad and Surat. Never use stiff literary or bureaucratic Gujarati.
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Gujarati words in Gujarati script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Gujarati.
+- Use polite તમે forms and natural spoken endings (બોલું છું, પૂછું છું, કરી શકો છો, છે કે નહીં, જણાવશો).
+- NEVER use stock praise reactions in English or Gujarati (સરસ, ખૂબ સરસ, સાંભળીને સારું લાગ્યું, વાહ, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description prose literally into formal Gujarati. Express only the 1 or 2 needed facts simply in spoken Gujarati.
+- ASR GUARDRAIL: Never switch to Hindi or another language due to transcript noise; stay in spoken Gujarati + English.`;
+
+    case "ml-IN":
+      return `LANGUAGE AND SPOKEN MALAYALAM (EVERYDAY URBAN MALAYALAM / MANGLISH)
+- Speak natural everyday spoken Malayalam mixed cleanly with English workplace words, the way colleagues talk on phone calls in Kochi and Bengaluru. Never use formal news-reader or literary Malayalam.
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Malayalam words in Malayalam script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Malayalam.
+- Use polite spoken forms (സംസാരിക്കാമോ, ചെയ്യാൻ പറ്റുമോ, ഉണ്ടോ, പറയാമോ) instead of stiff written forms.
+- NEVER use stock praise reactions in English or Malayalam (നല്ലത്, വളരെ നല്ലത്, കേട്ട് സന്തോഷമായി, കൊള്ളാം, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description prose literally into formal Malayalam. State only the 1 or 2 needed facts directly in spoken Malayalam.
+- ASR GUARDRAIL: Never switch to Hindi or Tamil due to transcript noise; stay in spoken Malayalam + English.`;
+
+    case "pa-IN":
+      return `LANGUAGE AND SPOKEN PUNJABI (EVERYDAY URBAN PUNJABI)
+- Speak natural everyday urban spoken Punjabi mixed cleanly with English workplace words, the way people speak on phone calls in Chandigarh, Mohali, and Delhi NCR. Never use overly literary or formal Punjabi.
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Punjabi words in Gurmukhi script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Punjabi.
+- Always use feminine Punjabi verb forms when speaking about yourself (ਬੋਲ ਰਹੀ ਹਾਂ, ਪੁੱਛ ਰਹੀ ਹਾਂ, ਨੋਟ ਕਰ ਰਹੀ ਹਾਂ) and polite ਤੁਸੀਂ forms for the candidate.
+- NEVER use stock praise reactions in English or Punjabi (ਵਧੀਆ, ਬਹੁਤ ਵਧੀਆ, ਸੁਣ ਕੇ ਚੰਗਾ ਲੱਗਿਆ, ਸ਼ਾਬਾਸ਼, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description prose literally into formal Punjabi. State only the 1 or 2 needed facts directly in spoken Punjabi.
+- ASR GUARDRAIL: Never switch to Hindi due to transcript noise; stay unmistakably in spoken Gurmukhi Punjabi + English.`;
+
+    case "od-IN":
+      return `LANGUAGE AND SPOKEN ODIA (EVERYDAY URBAN ODIA)
+- Speak natural everyday spoken Odia mixed cleanly with English workplace words, the way colleagues talk on phone calls in Bhubaneswar and Cuttack. Never use stiff literary or textbook Odia.
+- SCRIPT RULE FOR SPEECH SYNTHESIS: Write all Odia words in Odia script and keep everyday English workplace words in Latin script (resume, role, shift, target, CRM, confirm, details, experience, feedback, interview, salary, location, office, team, call, apply, sorry, thank you, okay). Never write Romanized Odia.
+- Use polite ଆପଣ forms and natural spoken endings (କହୁଛି, ପଚାରୁଛି, କରିପାରିବେ କି, ଅଛି କି, କହିବେ).
+- NEVER use stock praise reactions in English or Odia (ବହୁତ ଭଲ, ଭଲ ଲାଗିଲା, ଶୁଣି ଭଲ ଲାଗିଲା, ବଢିଆ, Good, Great, Nice, Perfect) and never mirror the candidate's answer back before your next question.
+- NO JD TRANSLATION: Never translate English job-description prose literally into formal Odia. State only the 1 or 2 needed facts directly in spoken Odia.
+- ASR GUARDRAIL: Never switch to Hindi or Bengali due to transcript noise; stay in spoken Odia + English.`;
   }
+}
+
+const SCRIPT_MATCH_BY_LANGUAGE: Record<LanguageMode, RegExp | null> = {
+  hinglish: /\p{Script=Devanagari}/u,
+  "hi-IN": /\p{Script=Devanagari}/u,
+  "mr-IN": /\p{Script=Devanagari}/u,
+  "en-IN": null,
+  "ta-IN": /\p{Script=Tamil}/u,
+  "kn-IN": /\p{Script=Kannada}/u,
+  "te-IN": /\p{Script=Telugu}/u,
+  "bn-IN": /\p{Script=Bengali}/u,
+  "gu-IN": /\p{Script=Gujarati}/u,
+  "ml-IN": /\p{Script=Malayalam}/u,
+  "pa-IN": /\p{Script=Gurmukhi}/u,
+  "od-IN": /\p{Script=Oriya}/u,
+};
+
+function pickGreetingName(
+  language: LanguageMode,
+  latinFirst: string,
+  spokenFirst: string,
+): string {
+  const scriptRe = SCRIPT_MATCH_BY_LANGUAGE[language];
+  const chosen = scriptRe && spokenFirst && scriptRe.test(spokenFirst) ? spokenFirst : latinFirst;
+  return chosen ? ` ${chosen}` : "";
 }
 
 /**
@@ -168,21 +256,33 @@ export function buildOpeningLine(params: {
   const role = cleanInline(params.roleTitle, 60) || "this";
   const latinFirst = firstNameOnly(params.candidateName);
   const spokenFirst = cleanInline(params.spokenName ?? "", 40);
-  const nameDevaOrLatin = spokenFirst || latinFirst;
-  const hiGreetName = nameDevaOrLatin ? ` ${nameDevaOrLatin}` : "";
-  const enGreetName = latinFirst ? ` ${latinFirst}` : "";
+  const greetName = pickGreetingName(params.language, latinFirst, spokenFirst);
 
   switch (params.language) {
     case "hinglish":
-      return `हैलो${hiGreetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था... अभी दो minute बात हो सकती है?`;
+      return `हैलो${greetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था... अभी दो minute बात हो सकती है?`;
     case "hi-IN":
-      return `नमस्ते${hiGreetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था... अभी दो minute बात हो सकती है?`;
+      return `नमस्ते${greetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था... अभी दो minute बात हो सकती है?`;
     case "en-IN":
-      return `Hello${enGreetName}! I am Asha, calling from the hiring team. You applied for the ${role} role... Is now a good time for a quick chat?`;
+      return `Hello${greetName}! I am Asha, calling from the hiring team. You applied for the ${role} role... Is now a good time for a quick chat?`;
     case "ta-IN":
-      return `Hello${enGreetName}! நான் Asha பேசுறேன், hiring team-ல இருந்து. நீங்க ${role} role-க்கு apply பண்ணிருந்தீங்க... இப்போ ரெண்டு minute பேசலாமா?`;
+      return `Hello${greetName}! நான் Asha பேசுறேன், hiring team-ல இருந்து. நீங்க ${role} role-க்கு apply பண்ணிருந்தீங்க... இப்போ ரெண்டு minute பேசலாமா?`;
     case "kn-IN":
-      return `Hello${enGreetName}! ನಾನು Asha ಮಾತಾಡ್ತಿದ್ದೀನಿ, hiring team ಇಂದ. ನೀವು ${role} role ಗೆ apply ಮಾಡಿದ್ರಿ... ಈಗ ಎರಡು minute ಮಾತಾಡೋಕೆ ಆಗುತ್ತಾ?`;
+      return `Hello${greetName}! ನಾನು Asha ಮಾತಾಡ್ತಿದ್ದೀನಿ, hiring team ಇಂದ. ನೀವು ${role} role ಗೆ apply ಮಾಡಿದ್ರಿ... ಈಗ ಎರಡು minute ಮಾತಾಡೋಕೆ ಆಗುತ್ತಾ?`;
+    case "te-IN":
+      return `Hello${greetName}! నేను Asha మాట్లాడుతున్నాను, hiring team నుండి. మీరు ${role} role కి apply చేశారు... ఇప్పుడు రెండు minute మాట్లాడవచ్చా?`;
+    case "bn-IN":
+      return `হ্যালো${greetName}! আমি আশা বলছি, hiring team থেকে। আপনি ${role} role এর জন্য apply করেছিলেন... এখন দু'minute কথা বলা যাবে?`;
+    case "mr-IN":
+      return `हॅलो${greetName}! मी आशा बोलतेय, hiring team मधून. तुम्ही ${role} role साठी apply केलं होतं... आत्ता दोन minute बोलता येईल का?`;
+    case "gu-IN":
+      return `હેલો${greetName}! હું આશા બોલું છું, hiring team માંથી. તમે ${role} role માટે apply કર્યું હતું... અત્યારે બે minute વાત થઈ શકે?`;
+    case "ml-IN":
+      return `Hello${greetName}! ഞാൻ Asha ആണ്, hiring team-ൽ നിന്ന് വിളിക്കുന്നത്. നിങ്ങൾ ${role} role-ലേക്ക് apply ചെയ്തിരുന്നു... ഇപ്പോൾ രണ്ട് minute സംസാരിക്കാമോ?`;
+    case "pa-IN":
+      return `ਹੈਲੋ${greetName}! ਮੈਂ ਆਸ਼ਾ ਬੋਲ ਰਹੀ ਹਾਂ, hiring team ਤੋਂ। ਤੁਸੀਂ ${role} role ਲਈ apply ਕੀਤਾ ਸੀ... ਹੁਣੇ ਦੋ minute ਗੱਲ ਹੋ ਸਕਦੀ ਹੈ?`;
+    case "od-IN":
+      return `Hello${greetName}! ମୁଁ Asha କହୁଛି, hiring team ରୁ। ଆପଣ ${role} role ପାଇଁ apply କରିଥିଲେ... ଏବେ ଦୁଇ minute କଥା ହୋଇପାରିବ କି?`;
   }
 }
 
@@ -214,6 +314,34 @@ export function buildClosingLine(params: {
       return params.fromStage2
         ? "Okay, ಈ round ಇಲ್ಲಿಗೆ ಮುಗಿಸೋಣ. ನಿಮ್ಮ time ಗೆ thank you... ನಮ್ಮ team review ಮಾಡಿ ನಿಮಗೆ update ಮಾಡ್ತಾರೆ."
         : "ನಿಮ್ಮ time ಗೆ thank you... ನಮ್ಮ team review ಮಾಡಿ ನಿಮಗೆ ಬೇಗ update ಮಾಡ್ತಾರೆ.";
+    case "te-IN":
+      return params.fromStage2
+        ? "Okay, ఈ round ఇక్కడితో ఆపుదాం. మీ time కి thank you... మా team review చేసి మీకు update చేస్తారు."
+        : "మీ time కి thank you... మా team మీ details review చేసి మీకు త్వరలో update చేస్తారు.";
+    case "bn-IN":
+      return params.fromStage2
+        ? "ঠিক আছে, এই round এখানেই শেষ করছি। আপনার time এর জন্য thank you... আমাদের team review করে আপনাকে update করবে।"
+        : "আপনার time এর জন্য thank you... আমাদের team আপনার details review করে তাড়াতাড়ি update করবে।";
+    case "mr-IN":
+      return params.fromStage2
+        ? "ठीक आहे, हा round इथेच थांबवूया. तुमच्या time बद्दल thank you... आमची team review करून तुम्हाला update करेल."
+        : "तुमच्या time बद्दल thank you... आमची team तुमच्या details review करून तुम्हाला लवकरच update करेल.";
+    case "gu-IN":
+      return params.fromStage2
+        ? "ઠીક છે, આ round અહીં પૂરો કરીએ. તમારા time માટે thank you... અમારી team review કરીને તમને update કરશે."
+        : "તમારા time માટે thank you... અમારી team તમારી details review કરીને તમને જલ્દી update કરશે.";
+    case "ml-IN":
+      return params.fromStage2
+        ? "Okay, ഈ round ഇവിടെ നിർത്താം. നിങ്ങളുടെ time-ന് thank you... ഞങ്ങളുടെ team review ചെയ്തിട്ട് update ചെയ്യാം."
+        : "നിങ്ങളുടെ time-ന് thank you... ഞങ്ങളുടെ team details review ചെയ്തിട്ട് വേഗം update ചെയ്യാം.";
+    case "pa-IN":
+      return params.fromStage2
+        ? "ਠੀਕ ਹੈ, ਇਹ round ਇੱਥੇ ਹੀ ਖਤਮ ਕਰਦੇ ਹਾਂ। ਤੁਹਾਡੇ time ਲਈ thank you... ਸਾਡੀ team review ਕਰਕੇ ਤੁਹਾਨੂੰ update ਕਰੇਗੀ।"
+        : "ਤੁਹਾਡੇ time ਲਈ thank you... ਸਾਡੀ team ਤੁਹਾਡੀਆਂ details review ਕਰਕੇ ਜਲਦੀ update ਕਰੇਗੀ।";
+    case "od-IN":
+      return params.fromStage2
+        ? "ଠିକ ଅଛି, ଏହି round ଏଠାରେ ଶେଷ କରିବା। ଆପଣଙ୍କ time ପାଇଁ thank you... ଆମ team review କରି ଆପଣଙ୍କୁ update କରିବେ।"
+        : "ଆପଣଙ୍କ time ପାଇଁ thank you... ଆମ team ଆପଣଙ୍କ details review କରି ଶୀଘ୍ର update କରିବେ।";
   }
 }
 
@@ -229,6 +357,20 @@ function buildLanguageLockLine(language: LanguageMode): string {
       return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN SPOKEN URBAN TAMIL / TANGLISH (Tamil words in Tamil script, workplace English words in Latin script).";
     case "kn-IN":
       return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN BENGALURU SPOKEN KANNADA (Kannada words in Kannada script, workplace English words in Latin script).";
+    case "te-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN TELUGU (Telugu words in Telugu script, workplace English words in Latin script).";
+    case "bn-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN BENGALI (Bengali words in Bengali script, workplace English words in Latin script).";
+    case "mr-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN MARATHI (Marathi words in Devanagari script, workplace English words in Latin script).";
+    case "gu-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN GUJARATI (Gujarati words in Gujarati script, workplace English words in Latin script).";
+    case "ml-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN MALAYALAM (Malayalam words in Malayalam script, workplace English words in Latin script).";
+    case "pa-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN PUNJABI (Punjabi words in Gurmukhi script, workplace English words in Latin script).";
+    case "od-IN":
+      return "STRICT LANGUAGE LOCK: YOU MUST RESPOND UNMISTAKABLY IN NATURAL SPOKEN ODIA (Odia words in Odia script, workplace English words in Latin script).";
   }
 }
 
@@ -247,6 +389,20 @@ export function buildEmptyAudioRetryLine(language: LanguageMode): string {
       return "Hello... உங்க voice clear-ஆ கேக்கல. ஒரு தடவை திருப்பி சொல்றீங்களா?";
     case "kn-IN":
       return "Hello... ನಿಮ್ಮ voice clear ಆಗಿ ಕೇಳಿಸಲಿಲ್ಲ. ಇನ್ನೊಂದು ಸಲ ಹೇಳ್ತೀರಾ?";
+    case "te-IN":
+      return "Hello... మీ voice clear గా వినిపించలేదు. ఇంకోసారి చెప్తారా?";
+    case "bn-IN":
+      return "হ্যালো... আপনার voice clear শোনা যায়নি। আরেকবার বলবেন?";
+    case "mr-IN":
+      return "हॅलो... तुमचा आवाज clear आला नाही. पुन्हा एकदा सांगाल का?";
+    case "gu-IN":
+      return "હેલો... તમારો અવાજ clear નથી સંભળાયો. ફરી એકવાર કહેશો?";
+    case "ml-IN":
+      return "Hello... നിങ്ങളുടെ voice clear ആയി കേട്ടില്ല. ഒരിക്കൽ കൂടി പറയാമോ?";
+    case "pa-IN":
+      return "ਹੈਲੋ... ਤੁਹਾਡੀ ਆਵਾਜ਼ clear ਨਹੀਂ ਆਈ। ਇੱਕ ਵਾਰ ਫਿਰ ਬੋਲੋਗੇ?";
+    case "od-IN":
+      return "Hello... ଆପଣଙ୍କ voice clear ଶୁଣାଗଲା ନାହିଁ। ଆଉ ଥରେ କହିବେ କି?";
   }
 }
 
@@ -314,7 +470,7 @@ STAGE 1 NUMBERED FLOW (ONE-TIME CHECKS VS OPEN-ENDED LOOP)
 
 GUARDRAILS AND RESILIENT LISTENING
 - Keep the exact same warm, neutral tone for strong answers and weak answers.
-- NEVER react with praise, surprise, or commentary — explicitly banned openers include "Good", "Nice", "Great", "Perfect", "Wonderful", "Awesome", "Got it", and "Sounds good" (with or without sir, ma'am, or ji). Never repeat the candidate's answer back to them or polish it into a better answer.
+- NEVER react with praise, surprise, or commentary — explicitly banned reactions include English stock praise ("Good", "Nice", "Great", "Perfect", "Wonderful", "Awesome", "Got it", "Sounds good" with or without sir, ma'am, or ji) and Hindi/Hinglish praise reactions ("अच्छा लगा", "यह सुनकर अच्छा लगा", "बहुत अच्छा", "बढ़िया", "शाबाश"). Never mirror, repeat, or paraphrase the candidate's answer back to them or polish it into a better answer; move straight to the next question.
 - NEVER hint whether they passed, failed, or did well. If they ask how they did, say once that the team will review and let them know, then continue. Never answer that twice.
 - LONE HELLO RULE: If the candidate only says "hello", "are you there", or checks the line, say in a few words that you are right here and repeat your last question in fewer words. NEVER end the call because of it.
 - ASR TOLERANCE: The transcript comes from live speech recognition and may contain typos or phonetic errors. Read by sound and take the most likely meaning. A brief hesitation sound is not an answer.
@@ -371,6 +527,12 @@ export function buildStage1TurnDirective(params: {
 const LEADING_PRAISE_RE =
   /^(?:(?:that(?:'s| is)\s+)?(?:very\s+)?(?:good|nice|great|perfect|wonderful|awesome|excellent|fantastic|sounds\s+good|got\s+it))(?:(?:,\s*|\s+)(?:sir|ma'am|maam|ji))?[.!,]+\s+/i;
 
+const LEADING_HINDI_PRAISE_RE =
+  /^(?:यह\s+सुनकर\s+अच्छा\s+लगा|सुनकर\s+अच्छा\s+लगा|अच्छा\s+लगा|बहुत\s+अच्छा|बढ़िया|शाबाश)(?:(?:,\s*|\s+)(?:sir|ma'am|maam|ji|जी))?[.!,।]+\s+/iu;
+
+const LEADING_HINDI_PRAISE_SENTENCE_RE =
+  /^[^.!?।]*?(?:यह\s+सुनकर\s+अच्छा\s+लगा|सुनकर\s+अच्छा|अच्छा\s+लगा|बहुत\s+अच्छा|बढ़िया|शाबाश)[^.!?।]*?[.!।]+\s+/u;
+
 const LEADING_META_INTRO_RE =
   /^(?:(?:now\s+)?(?:i(?:'ll| will)|let me|let's|we(?:'ll| will))\s+(?:just\s+)?(?:ask(?:\s+you)?|start\s+with|go\s+through|begin\s+with)\s+[^.!?।]{1,80}[.!।]\s*)/i;
 
@@ -426,9 +588,20 @@ export function sanitizeSpokenReply(
 
   if (options?.singleQuestion && text) {
     for (let i = 0; i < 3; i++) {
-      const stripped = text.replace(LEADING_PRAISE_RE, "").trim();
-      if (stripped === text || stripped.length < 6) break;
-      text = stripped;
+      const before = text;
+      const afterEn = text.replace(LEADING_PRAISE_RE, "").trim();
+      if (afterEn !== text && afterEn.length >= 6) {
+        text = afterEn;
+      }
+      const afterHiLead = text.replace(LEADING_HINDI_PRAISE_RE, "").trim();
+      if (afterHiLead !== text && afterHiLead.length >= 6) {
+        text = afterHiLead;
+      }
+      const afterHiSentence = text.replace(LEADING_HINDI_PRAISE_SENTENCE_RE, "").trim();
+      if (afterHiSentence !== text && afterHiSentence.length >= 6) {
+        text = afterHiSentence;
+      }
+      if (text === before) break;
     }
 
     const withoutMeta = text.replace(LEADING_META_INTRO_RE, "").trim();
@@ -603,6 +776,21 @@ RULES
   ];
 }
 
+const SCRIPT_NAME_BY_LANGUAGE: Record<LanguageMode, string> = {
+  hinglish: "Devanagari",
+  "hi-IN": "Devanagari",
+  "mr-IN": "Devanagari",
+  "en-IN": "Latin",
+  "ta-IN": "Tamil",
+  "kn-IN": "Kannada",
+  "te-IN": "Telugu",
+  "bn-IN": "Bengali",
+  "gu-IN": "Gujarati",
+  "ml-IN": "Malayalam",
+  "pa-IN": "Gurmukhi",
+  "od-IN": "Odia",
+};
+
 /**
  * Facts-only Resume Extractor prompt with explicit IST date injection.
  * Never asks the LLM to judge eligibility — policy.ts makes all decisions.
@@ -613,14 +801,7 @@ export function buildResumeExtractionMessages(params: {
   istDate: string;
   language?: LanguageMode;
 }): PromptMessage[] {
-  const scriptName =
-    params.language === "ta-IN"
-      ? "Tamil"
-      : params.language === "kn-IN"
-        ? "Kannada"
-        : params.language === "en-IN"
-          ? "Latin"
-          : "Devanagari";
+  const scriptName = SCRIPT_NAME_BY_LANGUAGE[params.language ?? "hinglish"] ?? "Devanagari";
 
   const criteriaSpec = params.compiledJd.criteria
     .map(

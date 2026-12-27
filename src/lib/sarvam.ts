@@ -2,9 +2,15 @@ import { defaultTtsCache, isSpeakableText } from "./ratelimit";
 import {
   BYOK_HEADER,
   LANGUAGE_PRESETS,
+  MAYURA_MAX_CHARS,
+  SARVAM_TRANSLATE_MAX_CHARS,
   type ApiErrorCode,
   type ApiErrorResponse,
   type LanguageMode,
+  type SarvamLanguageCode,
+  type TranslateMode,
+  type TranslateModel,
+  type TranslateOutputScript,
 } from "./types";
 
 const SARVAM_BASE = "https://api.sarvam.ai";
@@ -16,6 +22,7 @@ const DEFAULT_TIMEOUTS_MS = {
   prism: 5_000,
   tts: 8_000,
   stt: 9_000,
+  translate: 8_000,
   docAiCreate: 10_000,
   docAiStatus: 5_000,
   docAiResults: 8_000,
@@ -775,6 +782,108 @@ export async function sarvamParseDocument(params: {
   const { text, pageCount } = extractDocAiText(rawResults);
   return {
     data: { jobId, text, pageCount, rawResults },
+    latencyMs: Math.round(performance.now() - t0),
+  };
+}
+
+/**
+ * Calls Sarvam Mayura / Sarvam Translate (`POST /translate`).
+ * Strictly adheres to public OpenAPI schema (no `enable_preprocessing`,
+ * 1,000-char cap on `mayura:v1`, 2,000-char formal-only cap on `sarvam-translate:v1`).
+ */
+export async function sarvamTranslate(params: {
+  input: string;
+  sourceLanguageCode: SarvamLanguageCode | "auto";
+  targetLanguageCode: SarvamLanguageCode;
+  model?: TranslateModel;
+  mode?: TranslateMode;
+  speakerGender?: "Male" | "Female";
+  outputScript?: TranslateOutputScript;
+  numeralsFormat?: "international" | "native";
+  apiKey?: string | null;
+  timeoutMs?: number;
+}): Promise<
+  TimedResult<{
+    translatedText: string;
+    sourceLanguageCode: string;
+    requestId: string | null;
+    model: TranslateModel;
+    mode: TranslateMode;
+  }>
+> {
+  const t0 = performance.now();
+  const { key, isByok } = resolveSarvamAuth(params.apiKey);
+  const input = params.input.trim();
+  const model: TranslateModel = params.model ?? "mayura:v1";
+  const maxChars = model === "sarvam-translate:v1" ? SARVAM_TRANSLATE_MAX_CHARS : MAYURA_MAX_CHARS;
+
+  if (!input) {
+    throw new SarvamApiError(400, "BAD_REQUEST", "Text to translate cannot be empty.");
+  }
+  if (input.length > maxChars) {
+    throw new SarvamApiError(
+      400,
+      "BAD_REQUEST",
+      `Translation input exceeds ${maxChars} characters for ${model}.`,
+    );
+  }
+  if (model === "sarvam-translate:v1" && params.sourceLanguageCode === "auto") {
+    throw new SarvamApiError(
+      400,
+      "BAD_REQUEST",
+      'Automatic source detection ("auto") is only supported by mayura:v1.',
+    );
+  }
+
+  const mode: TranslateMode =
+    model === "sarvam-translate:v1" ? "formal" : (params.mode ?? "modern-colloquial");
+
+  const payload: Record<string, unknown> = {
+    input,
+    source_language_code: params.sourceLanguageCode,
+    target_language_code: params.targetLanguageCode,
+    model,
+    mode,
+    ...(params.speakerGender ? { speaker_gender: params.speakerGender } : {}),
+    ...(params.numeralsFormat ? { numerals_format: params.numeralsFormat } : {}),
+    ...(model === "mayura:v1" && params.outputScript !== undefined
+      ? { output_script: params.outputScript }
+      : {}),
+  };
+
+  const raw = await sarvamFetchJson({
+    url: `${SARVAM_BASE}/translate`,
+    init: {
+      method: "POST",
+      headers: {
+        "api-subscription-key": key,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(payload),
+    },
+    timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.translate,
+    label: model === "sarvam-translate:v1" ? "Sarvam Translate" : "Sarvam Mayura",
+    isByok,
+  });
+
+  const parsed = raw as {
+    request_id?: unknown;
+    translated_text?: unknown;
+    source_language_code?: unknown;
+  };
+  const translatedText = String(parsed?.translated_text ?? "").trim();
+  if (!translatedText) {
+    throw new SarvamApiError(502, "UPSTREAM_ERROR", "Sarvam Translate returned an empty translation.");
+  }
+
+  return {
+    data: {
+      translatedText,
+      sourceLanguageCode: String(parsed?.source_language_code ?? params.sourceLanguageCode),
+      requestId: typeof parsed?.request_id === "string" ? parsed.request_id : null,
+      model,
+      mode,
+    },
     latencyMs: Math.round(performance.now() - t0),
   };
 }

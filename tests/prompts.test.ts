@@ -31,7 +31,20 @@ const {
   new URL("../src/lib/sample-fixture.ts", import.meta.url).href
 )) as SampleFixtureModule;
 
-const ALL_LANGUAGES: LanguageMode[] = ["hinglish", "en-IN", "hi-IN", "ta-IN", "kn-IN"];
+const ALL_LANGUAGES: LanguageMode[] = [
+  "hinglish",
+  "en-IN",
+  "hi-IN",
+  "ta-IN",
+  "kn-IN",
+  "te-IN",
+  "bn-IN",
+  "mr-IN",
+  "gu-IN",
+  "ml-IN",
+  "pa-IN",
+  "od-IN",
+];
 
 describe("prompts natural-voice invariants", () => {
   it("builds closing lines with zero questions and builds structured JD compiler messages", () => {
@@ -231,6 +244,57 @@ describe("prompts natural-voice invariants", () => {
       "Good morning, sir. Are you available now?",
     );
 
+    // Exact S1 T1 live regression: trailing Hindi praise reaction at the end of Sentence 1
+    const hindiTrailingPraise =
+      "Bengaluru relocate होने के लिए ready हैं, यह सुनकर अच्छा लगा। क्या आप Mon से Sat की shift में on-site काम कर सकते हैं?";
+    assert.equal(
+      sanitizeSpokenReply(hindiTrailingPraise, { singleQuestion: true }),
+      "क्या आप Mon से Sat की shift में on-site काम कर सकते हैं?",
+    );
+
+    // Leading Hindi praise phrases with exclamation or comma
+    assert.equal(
+      sanitizeSpokenReply("बहुत अच्छा! आप Zoho CRM कैसे use करते थे?", { singleQuestion: true }),
+      "आप Zoho CRM कैसे use करते थे?",
+    );
+    assert.equal(
+      sanitizeSpokenReply("बढ़िया, ji. क्या आप Saturday shift में काम कर सकते हैं?", {
+        singleQuestion: true,
+      }),
+      "क्या आप Saturday shift में काम कर सकते हैं?",
+    );
+    assert.equal(
+      sanitizeSpokenReply("शाबाश, आप कब join कर सकते हैं?", { singleQuestion: true }),
+      "आप कब join कर सकते हैं?",
+    );
+
+    // Must NOT strip a genuine question or lone sentence containing Hindi praise stems
+    assert.equal(
+      sanitizeSpokenReply("आपको पिछला role क्यों अच्छा लगा?", { singleQuestion: true }),
+      "आपको पिछला role क्यों अच्छा लगा?",
+    );
+    assert.equal(
+      sanitizeSpokenReply("यह सुनकर अच्छा लगा।", { singleQuestion: true }),
+      "यह सुनकर अच्छा लगा।",
+    );
+
+    // Stage 1 Hinglish/Hindi prompts explicitly ban Hindi praise reactions & answer-mirroring
+    for (const hiLang of ["hinglish", "hi-IN"] as const) {
+      const prompt = buildStage1SystemPrompt({
+        compiledJd: SAMPLE_COMPILED_JD,
+        candidateName: "Aarav Sharma",
+        honorific: "ji",
+        spokenExperienceText: "2 years",
+        flags: SAMPLE_CANDIDATES[0].flags,
+        probeQuestions: SAMPLE_CANDIDATES[0].probeQuestions,
+        language: hiLang,
+      });
+      assert.match(prompt, /यह सुनकर अच्छा लगा/);
+      assert.match(prompt, /बढ़िया/);
+      assert.match(prompt, /शाबाश/);
+      assert.match(prompt, /mirror/i);
+    }
+
     // Stage 2 (singleQuestion: false) keeps multi-question character lines intact
     const stage2Line = "Wait, who is calling? Why is it 999 rupees?";
     assert.equal(sanitizeSpokenReply(stage2Line, { singleQuestion: false }), stage2Line);
@@ -302,5 +366,64 @@ describe("prompts natural-voice invariants", () => {
     });
     assert.match(stateText, /resume_evidence=/);
     assert.match(stateText, /Zoho CRM/);
+  });
+
+  it("maps all 12 language modes to exact resume extraction scripts and uses script-safe spokenName in openers", () => {
+    const expectedScripts: Record<LanguageMode, string> = {
+      hinglish: "Devanagari",
+      "hi-IN": "Devanagari",
+      "mr-IN": "Devanagari",
+      "en-IN": "Latin",
+      "ta-IN": "Tamil",
+      "kn-IN": "Kannada",
+      "te-IN": "Telugu",
+      "bn-IN": "Bengali",
+      "gu-IN": "Gujarati",
+      "ml-IN": "Malayalam",
+      "pa-IN": "Gurmukhi",
+      "od-IN": "Odia",
+    };
+
+    for (const lang of ALL_LANGUAGES) {
+      const msgs = buildResumeExtractionMessages({
+        compiledJd: SAMPLE_COMPILED_JD,
+        resumeText: "Worked from Mar 2024 - Present",
+        istDate: "27 December 2026",
+        language: lang,
+      });
+      assert.match(
+        msgs[0].content,
+        new RegExp(`written in ${expectedScripts[lang]} script`),
+        `${lang} must request ${expectedScripts[lang]} spokenName script`,
+      );
+    }
+
+    // Devanagari spokenName is used for Devanagari languages (hinglish/hi-IN/mr-IN)
+    // but must NOT bleed into non-Devanagari scripts (falls back cleanly to Latin first name)
+    const mrOpener = buildOpeningLine({
+      candidateName: "Aarav Sharma",
+      spokenName: "आरव",
+      roleTitle: "Inside Sales Associate",
+      language: "mr-IN",
+    });
+    assert.ok(mrOpener.includes("आरव"));
+
+    const teFallbackOpener = buildOpeningLine({
+      candidateName: "Aarav Sharma",
+      spokenName: "आरव",
+      roleTitle: "Inside Sales Associate",
+      language: "te-IN",
+    });
+    assert.equal(teFallbackOpener.includes("आरव"), false);
+    assert.ok(teFallbackOpener.includes("Aarav"));
+
+    // Matching native Telugu spokenName IS used in Telugu opener
+    const teNativeOpener = buildOpeningLine({
+      candidateName: "Aarav Sharma",
+      spokenName: "ఆరవ్",
+      roleTitle: "Inside Sales Associate",
+      language: "te-IN",
+    });
+    assert.ok(teNativeOpener.includes("ఆరవ్"));
   });
 });

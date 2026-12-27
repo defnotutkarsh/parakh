@@ -503,6 +503,13 @@ export async function POST(request: Request) {
       return msgs;
     };
 
+    const shouldStartStage2 = (
+      stageRoute: PrismStageRoute,
+      routeConfidence: number,
+      readyScore: number,
+    ): boolean =>
+      (stageRoute === "start_stage2" && routeConfidence >= 0.72) || readyScore >= 0.65;
+
     const parsePrismSnapshot = (
       answers: Record<string, PrismAnswer>,
       allowReadyFlag: boolean,
@@ -529,7 +536,7 @@ export async function POST(request: Request) {
         readyForStage2:
           allowReadyFlag &&
           stage2Enabled &&
-          (stageRoute === "start_stage2" || readyScore >= 0.65),
+          shouldStartStage2(stageRoute, routeConfidence, readyScore),
         readyScore,
         stageRoute,
         offTopic: offTopicScore >= 0.65,
@@ -611,8 +618,11 @@ export async function POST(request: Request) {
         ) {
           shouldWrapUp = true;
         } else if (stage2Enabled && canEnterStage2Now) {
-          const prismWantsStage2 =
-            parsedPrism.stageRoute === "start_stage2" || parsedPrism.readyScore >= 0.65;
+          const prismWantsStage2 = shouldStartStage2(
+            parsedPrism.stageRoute,
+            parsedPrism.routeConfidence,
+            parsedPrism.readyScore,
+          );
           const budgetRequiresStage2 = nextTurnCount >= Math.min(4, Math.max(2, maxTurns - 3));
           if (prismWantsStage2 || budgetRequiresStage2) {
             nextStage = 2;

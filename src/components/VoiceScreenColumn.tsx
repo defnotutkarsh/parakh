@@ -4,6 +4,8 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from "react"
 import {
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronRight,
   Loader2,
   Mic,
   PhoneOff,
@@ -23,8 +25,13 @@ import {
   type LanguageMode,
   type LatencyBreakdown,
   type PrismScorecard,
+  type SarvamLanguageCode,
   type TranscriptTurn,
 } from "@/lib/types";
+import {
+  TranslateControl,
+  resolveDefaultTranslateTarget,
+} from "@/components/TranslateControl";
 
 export type { DeckVoiceState };
 
@@ -36,10 +43,12 @@ export interface VoiceScreenColumnProps {
   savedTranscript?: TranscriptTurn[] | null;
   latency?: LatencyBreakdown;
   byokActive?: boolean;
+  byokKey?: string;
   candidateView?: boolean;
   hiddenOnMobile?: boolean;
   hasNextCandidate?: boolean;
   onNextCandidate?: () => void;
+  onTranslateLatency?: (ms: number) => void;
   onOpenByok?: () => void;
 }
 
@@ -166,34 +175,28 @@ function getDeckStatusLabel(
       return "INTERRUPTED";
     case "IDLE":
     default:
-      return candidateView ? "STANDBY" : "READY";
+      return "READY";
   }
 }
 
-function humanizeSpeaker(
-  language: LanguageMode,
-  activeSpeaker: string,
-): string {
-  const raw = activeSpeaker.trim().toLowerCase();
-  if (raw.includes("simran")) return "Simran · Indian English";
-  if (raw.includes("nila")) return "Nila · Tamil";
-  if (raw.includes("chaitra")) return "Chaitra · Kannada";
-  if (raw.includes("ritu")) {
-    return language === "hi-IN" ? "Ritu · Warm Hindi" : "Ritu · Warm Hinglish";
+function getDisplayLanguageLabel(language: LanguageMode): string {
+  if (language === "hinglish" || language === "hi-IN") {
+    return "Hindi";
   }
-  switch (language) {
-    case "hi-IN":
-      return "Ritu · Warm Hindi";
-    case "en-IN":
-      return "Simran · Indian English";
-    case "ta-IN":
-      return "Nila · Tamil";
-    case "kn-IN":
-      return "Chaitra · Kannada";
-    case "hinglish":
-    default:
-      return "Ritu · Warm Hinglish";
+  return LANGUAGE_PRESETS[language]?.label ?? "Hindi";
+}
+
+function humanizeSpeaker(language: LanguageMode, rawSpeakerId: string): string {
+  const preset = LANGUAGE_PRESETS[language];
+  if (preset?.speakerLabel) {
+    if (language === "hinglish") {
+      return preset.speakerLabel.replace(/Hinglish/gi, "Hindi");
+    }
+    return preset.speakerLabel;
   }
+  const clean = rawSpeakerId.split("_")[0];
+  const titled = clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : "Bulbul";
+  return `${titled} · ${getDisplayLanguageLabel(language)}`;
 }
 
 function formatExperienceMonths(months: number | null | undefined): string | null {
@@ -238,10 +241,12 @@ export function VoiceScreenColumn({
   savedTranscript = null,
   latency,
   byokActive = false,
+  byokKey = "",
   candidateView = false,
   hiddenOnMobile = false,
   hasNextCandidate = false,
   onNextCandidate,
+  onTranslateLatency,
   onOpenByok,
 }: VoiceScreenColumnProps) {
   const [isPlayingDemo, setIsPlayingDemo] = useState(false);
@@ -249,8 +254,19 @@ export function VoiceScreenColumn({
   const [demoDurationSec, setDemoDurationSec] = useState(DEFAULT_DURATION_SEC);
   const [textDraft, setTextDraft] = useState("");
   const [showTextFallback, setShowTextFallback] = useState(false);
+  const [showPipelineDrawer, setShowPipelineDrawer] = useState(false);
   const [expandedTranscriptCandidateId, setExpandedTranscriptCandidateId] =
     useState<string | null>(null);
+  const [liveTranscriptTranslation, setLiveTranscriptTranslation] = useState<{
+    sourceKey: string;
+    text: string;
+    target: SarvamLanguageCode;
+  } | null>(null);
+  const [savedTranscriptTranslation, setSavedTranscriptTranslation] = useState<{
+    sourceKey: string;
+    text: string;
+    target: SarvamLanguageCode;
+  } | null>(null);
 
   // Demo sample audio refs (0-credit idle preview)
   const demoAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -665,27 +681,54 @@ export function VoiceScreenColumn({
       : (compiledJd?.stage2Type ?? "roleplay");
   const stage2Label =
     activeStage2Type === "scenario"
-      ? "02 Practical Scenario"
-      : "02 Applied Role-Play";
+      ? "2. Practical Scenario"
+      : "2. Live Role-Play";
   const isStage2Active = session.stage === 2;
 
-  const candidateName = candidate?.name ?? "No Candidate Selected";
+  const candidateName = candidate?.name ?? "No Applicant Selected";
+  const candidateFirstName = candidate?.name.split(/\s+/)[0] || "the applicant";
   const candidateRole =
     candidate?.facts?.currentOrLastRole ||
     compiledJd?.roleTitle ||
     "Upload or load sample resume";
   const preset = LANGUAGE_PRESETS[language];
+  const displayLangLabel = getDisplayLanguageLabel(language);
   const rawSpeakerId = session.activeSpeaker || preset.speaker;
-  const displaySpeaker = candidateView
-    ? `Asha · ${preset.label}`
-    : humanizeSpeaker(language, rawSpeakerId);
+  const humanizedTechSpeaker = humanizeSpeaker(language, rawSpeakerId);
+  const displaySpeaker = `Asha · ${displayLangLabel}`;
 
   const hasPriorScorecard = Boolean(candidate?.scorecard);
   const isSavedTranscriptExpanded = Boolean(
     candidate && expandedTranscriptCandidateId === candidate.id,
   );
+  const defaultTranscriptTranslateTarget = resolveDefaultTranslateTarget(
+    language,
+    true,
+  );
+  const liveTranscriptSource = session.transcript
+    .map(
+      (t) =>
+        `${t.role === "interviewer" ? "Asha" : candidateFirstName}: ${t.text}`,
+    )
+    .join("\n");
+  const activeLiveTranslation =
+    liveTranscriptTranslation &&
+    liveTranscriptTranslation.sourceKey === liveTranscriptSource
+      ? liveTranscriptTranslation
+      : null;
+  const savedTranscriptSource = (savedTranscript ?? [])
+    .map(
+      (t) =>
+        `${t.role === "interviewer" ? "Asha" : candidateFirstName}: ${t.text}`,
+    )
+    .join("\n");
+  const activeSavedTranslation =
+    savedTranscriptTranslation &&
+    savedTranscriptTranslation.sourceKey === savedTranscriptSource
+      ? savedTranscriptTranslation
+      : null;
 
-  // Honest 5-API telemetry derivation (Recruiter waterfall)
+  // Honest Sarvam AI pipeline telemetry derivation (Recruiter drawer)
   const sessionCachedTokens = positiveMs(session.lastLatency?.cachedTokens);
   const propCachedTokens = positiveMs(latency?.cachedTokens);
   const effectiveLatency: LatencyBreakdown = {
@@ -703,6 +746,7 @@ export function VoiceScreenColumn({
       positiveMs(candidate?.parseLatencyMs?.llmMs),
     bulbulMs:
       positiveMs(session.lastLatency?.bulbulMs) ?? positiveMs(latency?.bulbulMs),
+    translateMs: positiveMs(latency?.translateMs),
     cachedTokens: sessionCachedTokens ?? propCachedTokens,
     promptTokens:
       sessionCachedTokens !== undefined
@@ -730,7 +774,8 @@ export function VoiceScreenColumn({
   const hasAnyMeasured = Boolean(
     hasLiveVoiceTelemetry ||
       effectiveLatency.docAiMs ||
-      effectiveLatency.llmMs,
+      effectiveLatency.llmMs ||
+      effectiveLatency.translateMs,
   );
 
   const waterfallSegments = [
@@ -773,6 +818,14 @@ export function VoiceScreenColumn({
       measuredMs: effectiveLatency.bulbulMs,
       barMs: effectiveLatency.bulbulMs ?? 1158,
       color: "bg-[#BDB6AA]",
+    },
+    {
+      label: "TR",
+      product: "Mayura Translate",
+      baselineMs: 240,
+      measuredMs: effectiveLatency.translateMs,
+      barMs: effectiveLatency.translateMs ?? 240,
+      color: "bg-[#17663A]",
     },
   ];
 
@@ -864,21 +917,21 @@ export function VoiceScreenColumn({
       ? "Complete"
       : isCallActive
         ? `Question ${Math.max(1, session.turnCount)}`
-        : preset.label
+        : displayLangLabel
     : isCallActive || session.turnCount > 0
-      ? `Turn ${session.turnCount}/${session.maxTurns}${byokActive ? " · BYOK" : ""}`
-      : `${preset.label} · ${session.maxTurns} turns${byokActive ? " · BYOK" : ""}`;
+      ? `Turn ${session.turnCount}/${session.maxTurns}${byokActive ? " · Own Key" : ""}`
+      : `${displayLangLabel} · ~2 min${byokActive ? " · Own Key" : ""}`;
 
   const captureModeToggle = (
     <div
       role="group"
-      aria-label="Microphone capture mode"
+      aria-label="Microphone mode"
       className="inline-flex items-center rounded-[4px] border border-[#E6E1D8] bg-[#FFFFFF] overflow-hidden shrink-0"
     >
       <button
         type="button"
         aria-pressed={session.recordingMode === "vad"}
-        title="Hands-free voice detection"
+        title="Hands-free — speak naturally"
         onClick={() => session.setRecordingMode("vad")}
         className={`px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.06em] transition-colors cursor-pointer whitespace-nowrap ${
           session.recordingMode === "vad"
@@ -886,16 +939,12 @@ export function VoiceScreenColumn({
             : "text-[#5C5954] hover:text-[#141413]"
         }`}
       >
-        {candidateView ? "Hands-Free" : "Auto-VAD"}
+        Hands-Free
       </button>
       <button
         type="button"
         aria-pressed={session.recordingMode === "ptt"}
-        title={
-          candidateView
-            ? "Hold Space or click to speak"
-            : "Push-to-Talk (hold Space or click)"
-        }
+        title="Tap or hold Space to speak"
         onClick={() => session.setRecordingMode("ptt")}
         className={`px-2 py-1.5 font-mono text-[10px] uppercase tracking-[0.06em] border-l border-[#E6E1D8] transition-colors cursor-pointer whitespace-nowrap ${
           session.recordingMode === "ptt"
@@ -903,7 +952,7 @@ export function VoiceScreenColumn({
             : "text-[#5C5954] hover:text-[#141413]"
         }`}
       >
-        {candidateView ? "Push-to-Talk" : "PTT"}
+        Tap to Talk
       </button>
     </div>
   );
@@ -914,7 +963,9 @@ export function VoiceScreenColumn({
         <div className="flex items-center gap-2">
           <span className="flex-1 h-px bg-[#E6E1D8]" aria-hidden="true" />
           <span className="font-mono text-[9.5px] tracking-[0.14em] uppercase text-[#B84700] shrink-0">
-            {candidateView ? "PART 02 · APPLIED ROUND" : "STAGE 02 · APPLIED ROUND"}
+            {activeStage2Type === "scenario"
+              ? "PART 2 · PRACTICAL SCENARIO"
+              : "PART 2 · LIVE ROLE-PLAY"}
           </span>
           <span className="flex-1 h-px bg-[#E6E1D8]" aria-hidden="true" />
         </div>
@@ -943,7 +994,7 @@ export function VoiceScreenColumn({
       <div className="shrink-0 px-5 sm:px-6 pt-4 pb-3.5 border-b border-[#E6E1D8]">
         <div className="flex items-center justify-between gap-2">
           <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-            {candidateView ? "CANDIDATE VOICE SCREEN" : "02 / LIVE VOICE SCREEN"}
+            {candidateView ? "VOICE INTERVIEW" : "STEP 2 · VOICE CALL"}
           </span>
           <span className="font-mono text-[10px] tracking-[0.06em] text-[#5C5954] tabular-nums shrink-0">
             {mastheadRightBadge}
@@ -957,7 +1008,7 @@ export function VoiceScreenColumn({
             </h2>
             <p className="text-xs text-[#5C5954] mt-0.5 truncate">
               {candidateView
-                ? `Screening for ${compiledJd?.roleTitle ?? "Open Role"}`
+                ? `Interview for ${compiledJd?.roleTitle ?? "Open Role"}`
                 : candidateRole}
             </p>
           </div>
@@ -968,7 +1019,7 @@ export function VoiceScreenColumn({
               onClick={onNextCandidate}
               className="mt-0.5 inline-flex items-center gap-1 rounded-[4px] border border-[#E6E1D8] px-2.5 py-1 text-[11px] font-medium text-[#141413] hover:border-[#141413] transition-colors duration-150 shrink-0 cursor-pointer"
             >
-              <span>Next in queue</span>
+              <span>Next applicant</span>
               <ArrowRight
                 className="w-3 h-3 stroke-[#E85D04]"
                 aria-hidden="true"
@@ -978,103 +1029,52 @@ export function VoiceScreenColumn({
         </div>
 
         {/* Dynamic Minimal Stage Rail */}
-        {candidateView ? (
-          <div className="mt-3 pt-3 border-t border-[#EFEAE2] flex items-center gap-2 sm:gap-3 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
-                isStage2Active
-                  ? "text-[#5C5954]"
-                  : "font-medium text-[#141413]"
-              }`}
-            >
-              {isStage2Active ? (
-                <Check
-                  className="w-3 h-3 text-[#17663A] shrink-0"
-                  aria-hidden="true"
-                />
-              ) : (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              01 Quick Questions
-            </span>
-
-            {stage2Enabled && (
-              <>
-                <span
-                  className="flex-1 h-px bg-[#E6E1D8]"
-                  aria-hidden="true"
-                />
-                <span
-                  className={`inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
-                    isStage2Active
-                      ? "font-medium text-[#141413]"
-                      : "text-[#5C5954]"
-                  }`}
-                >
-                  {isStage2Active && (
-                    <span
-                      className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
-                      aria-hidden="true"
-                    />
-                  )}
-                  02 Applied Round
-                </span>
-              </>
+        <div className="mt-3 pt-3 border-t border-[#EFEAE2] flex items-center gap-2 sm:gap-3 min-w-0">
+          <span
+            className={`inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
+              isStage2Active ? "text-[#5C5954]" : "font-medium text-[#141413]"
+            }`}
+          >
+            {isStage2Active ? (
+              <Check
+                className="w-3 h-3 text-[#17663A] shrink-0"
+                aria-hidden="true"
+              />
+            ) : (
+              <span
+                className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
+                aria-hidden="true"
+              />
             )}
-          </div>
-        ) : (
-          <div className="mt-3 pt-3 border-t border-[#EFEAE2] flex flex-wrap sm:flex-nowrap items-center gap-x-2 gap-y-1.5 sm:gap-3 min-w-0">
-            <span
-              className={`inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
-                isStage2Active
-                  ? "text-[#5C5954]"
-                  : "font-medium text-[#141413]"
-              }`}
-            >
-              {isStage2Active ? (
-                <Check
-                  className="w-3 h-3 text-[#17663A] shrink-0"
-                  aria-hidden="true"
-                />
-              ) : (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              01 Resume Probe
-            </span>
+            1. Resume Questions
+          </span>
 
-            <div className="flex-1 min-w-[72px] flex items-center gap-1.5 sm:gap-2">
-              <span className="flex-1 h-px bg-[#E6E1D8]" aria-hidden="true" />
-              <span className="font-mono text-[10px] text-[#B84700] tabular-nums whitespace-nowrap shrink-0">
-                {prismLabel} Prism
+          {(stage2Enabled || !candidateView) && (
+            <>
+              <span
+                className="flex-1 h-px bg-[#E6E1D8]"
+                aria-hidden="true"
+              />
+              <span
+                className={`inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
+                  isStage2Active
+                    ? "font-medium text-[#141413]"
+                    : stage2Enabled
+                      ? "text-[#5C5954]"
+                      : "text-[#5C5954]/60 line-through"
+                }`}
+              >
+                {isStage2Active && (
+                  <span
+                    className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
+                    aria-hidden="true"
+                  />
+                )}
+                {stage2Label}
               </span>
-              <span className="flex-1 h-px bg-[#E6E1D8]" aria-hidden="true" />
-            </div>
-
-            <span
-              className={`inline-flex items-center gap-1.5 font-mono text-[10px] sm:text-[11px] whitespace-nowrap shrink-0 ${
-                isStage2Active
-                  ? "font-medium text-[#141413]"
-                  : stage2Enabled
-                    ? "text-[#5C5954]"
-                    : "text-[#5C5954]/60 line-through"
-              }`}
-            >
-              {isStage2Active && (
-                <span
-                  className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
-                  aria-hidden="true"
-                />
-              )}
-              {stage2Label}
-            </span>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {/* Tactile 5-State Acoustic Instrument Deck */}
@@ -1099,10 +1099,7 @@ export function VoiceScreenColumn({
           </div>
 
           <div className="inline-flex items-center gap-2 font-mono tabular-nums min-w-0">
-            <span
-              title={candidateView ? undefined : rawSpeakerId}
-              className="text-[10px] text-[#5C5954] truncate max-w-[160px] sm:max-w-[220px]"
-            >
+            <span className="text-[10px] text-[#5C5954] truncate max-w-[160px] sm:max-w-[220px]">
               {displaySpeaker}
             </span>
             {showClock && (
@@ -1127,9 +1124,7 @@ export function VoiceScreenColumn({
             activeDeckState === "MIC"
               ? "Live microphone level meter active"
               : activeDeckState === "SPEAK"
-                ? candidateView
-                  ? "Asha voice level meter active"
-                  : "Live Bulbul voice level meter active"
+                ? "Asha voice level meter active"
                 : "Acoustic level meter idle"
           }
         >
@@ -1171,33 +1166,35 @@ export function VoiceScreenColumn({
                   <span>{primaryStartLabel}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    void toggleIntroAudio();
-                  }}
-                  aria-pressed={isPlayingDemo}
-                  className="rounded-[5px] border border-[#D6CFC2] bg-[#FFFFFF] hover:border-[#141413] text-[#141413] px-3 py-2 text-xs font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
-                >
-                  {isPlayingDemo ? (
-                    <>
-                      <span
-                        className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
-                        aria-hidden="true"
-                      />
-                      <Square
-                        className="w-3 h-3 fill-current shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>Stop Sample</span>
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-3 h-3 shrink-0" aria-hidden="true" />
-                      <span>Sample Audio</span>
-                    </>
-                  )}
-                </button>
+                {(candidateView || !hasPriorScorecard) && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void toggleIntroAudio();
+                    }}
+                    aria-pressed={isPlayingDemo}
+                    className="rounded-[4px] border border-[#E6E1D8] bg-transparent hover:border-[#141413] text-[#5C5954] hover:text-[#141413] px-2.5 py-1.5 text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors duration-150 cursor-pointer"
+                  >
+                    {isPlayingDemo ? (
+                      <>
+                        <span
+                          className="w-1.5 h-1.5 rounded-full bg-[#E85D04] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <Square
+                          className="w-2.5 h-2.5 fill-current shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>Stop Preview</span>
+                      </>
+                    ) : (
+                      <>
+                        <Play className="w-2.5 h-2.5 shrink-0" aria-hidden="true" />
+                        <span>Hear Asha (8s)</span>
+                      </>
+                    )}
+                  </button>
+                )}
               </div>
 
               {captureModeToggle}
@@ -1250,7 +1247,7 @@ export function VoiceScreenColumn({
                           className="w-3.5 h-3.5 shrink-0"
                           aria-hidden="true"
                         />
-                        <span>Barge-in &amp; Speak</span>
+                        <span>Interrupt &amp; Speak</span>
                       </button>
                     )}
                     <button
@@ -1314,10 +1311,10 @@ export function VoiceScreenColumn({
                         : session.callStatus === "scoring"
                           ? candidateView
                             ? "Finishing up..."
-                            : "Scoring via Prism..."
+                            : "Building Scorecard..."
                           : candidateView
                             ? "Asha is thinking..."
-                            : "Processing turn..."}
+                            : "Processing answer..."}
                     </span>
                   </button>
                 )}
@@ -1360,6 +1357,14 @@ export function VoiceScreenColumn({
             </>
           )}
         </div>
+
+        {/* Plain 1-line Pre-Call Explainer (Idle Recruiter State) */}
+        {!isCallActive && !candidateView && candidate && (
+          <p className="mt-2.5 text-[11.5px] leading-snug text-[#5C5954]">
+            Asha calls {candidateFirstName} in {displayLangLabel} (~2 min),
+            confirms missing resume items live, and builds the hiring scorecard.
+          </p>
+        )}
 
         {/* Subtle Secondary Mic-Free Text Fallback (+ Role-Aware Chips in Recruiter Mode Only) */}
         {canToggleTextFallback && showTextFallback && (
@@ -1420,7 +1425,7 @@ export function VoiceScreenColumn({
                   onClick={onOpenByok}
                   className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#B84700] underline cursor-pointer"
                 >
-                  Use BYOK
+                  Add API Key
                 </button>
               )}
               <button
@@ -1509,33 +1514,69 @@ export function VoiceScreenColumn({
                     </button>
 
                     {isSavedTranscriptExpanded && (
-                      <div className="mt-2 pt-2 border-t border-[#E6E1D8] divide-y divide-[#EFEAE2]">
-                        {savedTranscript.map((turn, idx) => {
-                          const isInterviewer = turn.role === "interviewer";
-                          return (
-                            <div
-                              key={`saved-${turn.role}-${turn.turnNumber}-${idx}`}
-                              className={idx === 0 ? "pb-2" : "py-2"}
-                            >
-                              <div className="font-mono text-[9.5px] tracking-[0.06em] tabular-nums mb-0.5">
-                                <span
-                                  className={
-                                    isInterviewer
-                                      ? "text-[#5C5954]"
-                                      : "text-[#B84700] font-medium"
-                                  }
+                      <div className="mt-2 pt-2 border-t border-[#E6E1D8] flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#5C5954]">
+                            SAVED TRANSCRIPT
+                          </span>
+                          <TranslateControl
+                            sourceText={savedTranscriptSource}
+                            defaultTarget={defaultTranscriptTranslateTarget}
+                            byokKey={byokKey}
+                            translatedText={activeSavedTranslation?.text ?? null}
+                            translatedTarget={
+                              activeSavedTranslation?.target ?? null
+                            }
+                            onTranslated={({
+                              text,
+                              targetLanguage,
+                              translateMs,
+                            }) => {
+                              setSavedTranscriptTranslation({
+                                sourceKey: savedTranscriptSource,
+                                text,
+                                target: targetLanguage,
+                              });
+                              if (translateMs) onTranslateLatency?.(translateMs);
+                            }}
+                            onClear={() => setSavedTranscriptTranslation(null)}
+                            onOpenByok={onOpenByok}
+                          />
+                        </div>
+                        {activeSavedTranslation ? (
+                          <div className="rounded-[4px] border border-[#E6E1D8] bg-[#FFFFFF] px-3 py-2 text-xs leading-relaxed text-[#141413] whitespace-pre-line">
+                            {activeSavedTranslation.text}
+                          </div>
+                        ) : (
+                          <div className="divide-y divide-[#EFEAE2]">
+                            {savedTranscript.map((turn, idx) => {
+                              const isInterviewer = turn.role === "interviewer";
+                              return (
+                                <div
+                                  key={`saved-${turn.role}-${turn.turnNumber}-${idx}`}
+                                  className={idx === 0 ? "pb-2" : "py-2"}
                                 >
-                                  {isInterviewer
-                                    ? `ASHA · T${turn.turnNumber}`
-                                    : `${candidateName.toUpperCase()} · T${turn.turnNumber}`}
-                                </span>
-                              </div>
-                              <p className="text-xs leading-relaxed text-[#141413]">
-                                {turn.text}
-                              </p>
-                            </div>
-                          );
-                        })}
+                                  <div className="font-mono text-[9.5px] tracking-[0.06em] tabular-nums mb-0.5">
+                                    <span
+                                      className={
+                                        isInterviewer
+                                          ? "text-[#5C5954]"
+                                          : "text-[#B84700] font-medium"
+                                      }
+                                    >
+                                      {isInterviewer
+                                        ? `ASHA · T${turn.turnNumber}`
+                                        : `${candidateName.toUpperCase()} · T${turn.turnNumber}`}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs leading-relaxed text-[#141413]">
+                                    {turn.text}
+                                  </p>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -1543,31 +1584,52 @@ export function VoiceScreenColumn({
               </div>
             )}
 
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
               {showLiveTranscript
                 ? "LIVE TRANSCRIPT"
                 : candidateView
-                  ? "SESSION BRIEF"
-                  : "CALL AGENDA"}
+                  ? "BEFORE WE START"
+                  : "CALL PLAN"}
             </span>
-            <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-              {showLiveTranscript
-                ? isCallComplete
-                  ? "CALL COMPLETE"
-                  : candidateView
-                    ? isStage2Active
-                      ? "PART 02 · APPLIED"
-                      : "PART 01 · QUESTIONS"
+            <div className="inline-flex items-center gap-2">
+              {!candidateView &&
+                showLiveTranscript &&
+                session.transcript.length > 0 && (
+                  <TranslateControl
+                    sourceText={liveTranscriptSource}
+                    defaultTarget={defaultTranscriptTranslateTarget}
+                    byokKey={byokKey}
+                    translatedText={activeLiveTranslation?.text ?? null}
+                    translatedTarget={activeLiveTranslation?.target ?? null}
+                    onTranslated={({ text, targetLanguage, translateMs }) => {
+                      setLiveTranscriptTranslation({
+                        sourceKey: liveTranscriptSource,
+                        text,
+                        target: targetLanguage,
+                      });
+                      if (translateMs) onTranslateLatency?.(translateMs);
+                    }}
+                    onClear={() => setLiveTranscriptTranslation(null)}
+                    onOpenByok={onOpenByok}
+                  />
+                )}
+              <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                {showLiveTranscript
+                  ? isCallComplete
+                    ? "CALL COMPLETE"
                     : isStage2Active
-                      ? "STAGE 02 · APPLIED"
-                      : "STAGE 01 · PROBE"
-                : candidateView
-                  ? "SPEAKING AS CANDIDATE"
-                  : stage2Enabled
-                    ? "2-STAGE PLAN"
-                    : "1-STAGE PLAN"}
-            </span>
+                      ? activeStage2Type === "scenario"
+                        ? "PART 2 · SCENARIO"
+                        : "PART 2 · ROLE-PLAY"
+                      : "PART 1 · QUESTIONS"
+                  : candidateView
+                    ? "VOICE INTERVIEW"
+                    : stage2Enabled
+                      ? "2-PART CALL"
+                      : "1-PART CALL"}
+              </span>
+            </div>
           </div>
 
           {showLiveTranscript ? (
@@ -1577,6 +1639,11 @@ export function VoiceScreenColumn({
               </p>
             ) : (
               <div className="flex flex-col">
+                {!candidateView && activeLiveTranslation && (
+                  <div className="mb-3 rounded-[4px] border border-[#E6E1D8] bg-[#FAF8F5] px-3 py-2.5 text-[12.5px] leading-relaxed text-[#141413] whitespace-pre-line">
+                    {activeLiveTranslation.text}
+                  </div>
+                )}
                 <div className="divide-y divide-[#EFEAE2]">
                   {session.transcript.map((turn, idx) => {
                     const isInterviewer = turn.role === "interviewer";
@@ -1601,7 +1668,7 @@ export function VoiceScreenColumn({
                               ? `ASHA · T${turn.turnNumber}`
                               : `${candidateName.toUpperCase()} · T${turn.turnNumber}`}
                           </span>
-                          {!isInterviewer && turn.languageCode && (
+                          {!candidateView && !isInterviewer && turn.languageCode && (
                             <span className="font-mono text-[9.5px] uppercase text-[#5C5954] border border-[#E6E1D8] px-1 py-px rounded-[2px] shrink-0">
                               {turn.languageCode}
                             </span>
@@ -1621,24 +1688,24 @@ export function VoiceScreenColumn({
           ) : !candidate ? (
             <p className="text-xs text-[#5C5954] leading-relaxed">
               {candidateView
-                ? "No interview session is loaded yet. Return to Recruiter Studio to choose a candidate."
-                : "Select a candidate from the roster or upload a PDF resume to inspect their targeted probe plan and launch a voice screen."}
+                ? "Your interview isn't ready yet — please ask your recruiter to load the role."
+                : "Select an applicant from the list or upload resumes to see Asha's questions and start a voice call."}
             </p>
           ) : candidateView ? (
             <div className="space-y-3 border-l-2 border-[#E85D04] pl-3.5">
               <p className="font-serif text-[17px] leading-snug text-[#141413]">
-                Hi {candidate.name.split(/\s+/)[0]}, you are about to run a
-                short voice screen for{" "}
+                Hi {candidateFirstName}, thanks for applying for{" "}
                 <span className="italic">
                   {compiledJd?.roleTitle ?? "this role"}
-                </span>{" "}
-                in {preset.label}.
+                </span>
+                . This is a short, fair voice chat in {displayLangLabel} — not a
+                keyword filter. Speak naturally anytime.
               </p>
               <p className="text-xs text-[#5C5954] leading-relaxed">
-                Asha will ask a couple of quick questions about your recent work
-                {stage2Enabled ? " followed by a brief applied round." : "."}{" "}
-                Tap Start Voice Screen above to begin, or Sample Audio to check
-                your speakers.
+                Asha will ask a couple of quick questions about your experience
+                {stage2Enabled ? " followed by a short practical round." : "."}{" "}
+                Tap Start Voice Screen above whenever you&apos;re ready, or Hear
+                Asha (8s) to test your speakers.
               </p>
             </div>
           ) : (
@@ -1660,9 +1727,8 @@ export function VoiceScreenColumn({
               )}
 
               <div className="rounded-[4px] border border-[#E6E1D8] bg-[#FAF8F5]/50 px-3.5 py-3">
-                <div className="font-mono text-[10px] tracking-[0.06em] text-[#5C5954] mb-1.5">
-                  STAGE 01 · QUEUED RESUME PROBES (
-                  {candidate.probeQuestions.length})
+                <div className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#5C5954] mb-1.5">
+                  QUESTIONS ASHA WILL ASK ({candidate.probeQuestions.length})
                 </div>
                 {candidate.probeQuestions.length > 0 ? (
                   <ul className="space-y-1.5">
@@ -1680,15 +1746,17 @@ export function VoiceScreenColumn({
                   </ul>
                 ) : (
                   <p className="text-xs text-[#5C5954]">
-                    No unverified gaps — ready for direct role verification.
+                    Resume covers all checklist items — Asha will confirm key
+                    experience live.
                   </p>
                 )}
 
                 {unknownFlags.length > 0 && (
-                  <div className="mt-2.5 pt-2.5 border-t border-[#EFEAE2]">
-                    <div className="font-mono text-[10px] tracking-[0.06em] text-[#B84700] mb-1">
-                      UNVERIFIED ON RESUME ({unknownFlags.length} UNKNOWN)
-                    </div>
+                  <div className="mt-2.5 pt-2.5 border-t border-[#EFEAE2] space-y-1">
+                    <p className="text-[11.5px] font-medium text-[#B84700] leading-snug">
+                      ? Missing on resume — Asha confirms live instead of
+                      auto-rejecting.
+                    </p>
                     <p className="text-xs leading-relaxed text-[#5C5954]">
                       {unknownFlags.map((f) => f.label).join(" · ")}
                     </p>
@@ -1698,8 +1766,8 @@ export function VoiceScreenColumn({
 
               {stage2Enabled && compiledJd?.stage2Brief && (
                 <div className="rounded-[4px] border border-[#E6E1D8] bg-[#FAF8F5]/50 px-3.5 py-3">
-                  <div className="font-mono text-[10px] tracking-[0.06em] text-[#5C5954] mb-1">
-                    STAGE 02 ·{" "}
+                  <div className="font-mono text-[10px] tracking-[0.08em] uppercase text-[#5C5954] mb-1">
+                    PART 2 ·{" "}
                     {compiledJd.stage2Type === "scenario"
                       ? "PRACTICAL SCENARIO"
                       : "LIVE ROLE-PLAY"}
@@ -1720,36 +1788,29 @@ export function VoiceScreenColumn({
         />
       </div>
 
-      {/* Honest 5-API Proportional Pipeline Waterfall + Live Prism Gate + 105B KV Cache Pill (Recruiter Only) */}
+      {/* Collapsed-by-Default Sarvam AI Technical Drawer (Recruiter Only, Never in Candidate View) */}
       {!candidateView && (
-        <div className="shrink-0 px-5 sm:px-6 py-2.5 border-t border-[#E6E1D8] bg-[#FAF8F5] flex flex-col gap-1.5">
-          <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+        <div className="shrink-0 px-5 sm:px-6 py-2 border-t border-[#E6E1D8] bg-[#FAF8F5]">
+          <button
+            type="button"
+            aria-expanded={showPipelineDrawer}
+            onClick={() => setShowPipelineDrawer((v) => !v)}
+            className="w-full flex items-center justify-between gap-2 text-left cursor-pointer group"
+          >
             <div className="inline-flex items-center gap-2 min-w-0">
               <span
-                className={`inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.14em] uppercase shrink-0 ${
+                className={`w-1.5 h-1.5 rounded-full shrink-0 ${
                   hasLiveVoiceTelemetry
-                    ? "text-[#B84700] font-medium"
-                    : "text-[#5C5954]"
+                    ? "bg-[#E85D04]"
+                    : hasAnyMeasured
+                      ? "bg-[#8C877E]"
+                      : "bg-[#BDB6AA]"
                 }`}
-              >
-                {hasLiveVoiceTelemetry ? (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-[#E85D04]"
-                    aria-hidden="true"
-                  />
-                ) : hasAnyMeasured ? (
-                  <span
-                    className="w-1.5 h-1.5 rounded-full bg-[#8C877E]"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {hasLiveVoiceTelemetry
-                  ? "LIVE PIPELINE"
-                  : hasAnyMeasured
-                    ? "PARSE TELEMETRY · VOICE STANDBY"
-                    : "BASELINE PIPELINE"}
+                aria-hidden="true"
+              />
+              <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#5C5954] group-hover:text-[#141413] truncate">
+                Powered by Sarvam AI · Live timings
               </span>
-
               {cachedTokens !== undefined && cachedTokens > 0 && (
                 <span
                   title={
@@ -1765,112 +1826,145 @@ export function VoiceScreenColumn({
                 </span>
               )}
             </div>
-
-            <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums text-[#5C5954]">
-              {gate ? (
-                <>
-                  <span>
-                    PRISM{" "}
-                    <strong className="text-[#B84700] font-medium">
-                      {prismLabel}
-                    </strong>{" "}
-                    · {gate.stageRoute} · ready{" "}
-                    {Math.round(gate.readyScore * 100)}%
-                  </span>
-                  {gate.offTopic && (
-                    <span className="border border-[#F5D0B5] bg-[#FFF1E6] text-[#B84700] text-[9px] uppercase px-1 py-px rounded-[2px]">
-                      OFF-TOPIC
-                    </span>
-                  )}
-                  {gate.resumeContradiction && (
-                    <span className="border border-[#F5D0B5] bg-[#FFF1E6] text-[#B84700] text-[9px] uppercase px-1 py-px rounded-[2px]">
-                      CONTRADICTION
-                    </span>
-                  )}
-                  {gate.promptInjection && (
-                    <span className="border border-[#F6C8C8] bg-[#FDECEC] text-[#A61B1B] text-[9px] uppercase px-1 py-px rounded-[2px]">
-                      INJECTION
-                    </span>
-                  )}
-                </>
+            <span className="inline-flex items-center gap-1 font-mono text-[9.5px] uppercase tracking-[0.06em] text-[#5C5954] group-hover:text-[#141413] shrink-0">
+              <span>{showPipelineDrawer ? "Hide" : "Inspect"}</span>
+              {showPipelineDrawer ? (
+                <ChevronDown className="w-3 h-3 shrink-0" aria-hidden="true" />
               ) : (
-                <span>
-                  PRISM{" "}
-                  <strong className="text-[#B84700] font-medium">
-                    {prismLabel}
-                  </strong>{" "}
-                  · gate standby
-                </span>
+                <ChevronRight className="w-3 h-3 shrink-0" aria-hidden="true" />
               )}
-            </div>
-          </div>
+            </span>
+          </button>
 
-          {/* Stacked Proportional Bar */}
-          <div
-            className="h-1 w-full flex overflow-hidden rounded-[2px] bg-[#E6E1D8] gap-px"
-            role="img"
-            aria-label="Proportional latency breakdown across 5 Sarvam APIs"
-          >
-            {waterfallSegments.map((seg) => {
-              const widthPct = Math.max(
-                5,
-                Math.round((Math.max(seg.barMs, 40) / totalWaterfallMs) * 100),
-              );
-              const isMeasured = seg.measuredMs !== undefined;
-              const segTitle = isMeasured
-                ? `${seg.product}: ${seg.measuredMs}ms (measured)`
-                : `${seg.product}: baseline ~${seg.baselineMs}ms (not yet invoked in this session)`;
-              return (
-                <span
-                  key={seg.label}
-                  title={segTitle}
-                  className={`h-full transition-[width,opacity] duration-200 ${seg.color} ${
-                    isMeasured ? "opacity-100" : "opacity-30"
-                  }`}
-                  style={{ width: `${widthPct}%` }}
-                />
-              );
-            })}
-          </div>
-
-          <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono tabular-nums">
-            {waterfallSegments.map((m) => {
-              const isMeasured = m.measuredMs !== undefined;
-              const segTitle = isMeasured
-                ? `${m.product}: ${m.measuredMs}ms (measured)`
-                : `${m.product}: baseline ~${m.baselineMs}ms (not yet invoked in this session)`;
-              return (
-                <div
-                  key={m.label}
-                  title={segTitle}
-                  className="inline-flex items-center gap-1 whitespace-nowrap"
-                >
+          {showPipelineDrawer && (
+            <div className="mt-2 pt-2 border-t border-[#EFEAE2] flex flex-col gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <div className="inline-flex flex-wrap items-center gap-2 min-w-0">
                   <span
-                    aria-hidden="true"
-                    className={`w-1.5 h-1.5 rounded-[1px] shrink-0 ${m.color} ${
-                      isMeasured ? "opacity-100" : "opacity-30"
-                    }`}
-                  />
-                  <dt className="text-[10px] text-[#5C5954]">{m.label}</dt>
-                  <dd
-                    className={`text-[10px] ${
-                      isMeasured
-                        ? m.label === "PRISM"
-                          ? "font-medium text-[#B84700]"
-                          : "font-medium text-[#141413]"
-                        : "font-normal text-[#5C5954]/65"
+                    className={`font-mono text-[9.5px] tracking-[0.12em] uppercase shrink-0 ${
+                      hasLiveVoiceTelemetry
+                        ? "text-[#B84700] font-medium"
+                        : "text-[#5C5954]"
                     }`}
                   >
-                    {isMeasured
-                      ? `${m.measuredMs}ms`
+                    {hasLiveVoiceTelemetry
+                      ? "LIVE PIPELINE"
                       : hasAnyMeasured
-                        ? "—"
-                        : `~${m.baselineMs}ms`}
-                  </dd>
+                        ? "PARSE TELEMETRY · VOICE STANDBY"
+                        : "BASELINE PIPELINE"}
+                  </span>
+                  <span className="font-mono text-[9.5px] text-[#5C5954] shrink-0">
+                    · Bulbul: {humanizedTechSpeaker} ({rawSpeakerId})
+                  </span>
                 </div>
-              );
-            })}
-          </dl>
+
+                <div className="flex flex-wrap items-center gap-1.5 font-mono text-[10px] tabular-nums text-[#5C5954]">
+                  {gate ? (
+                    <>
+                      <span>
+                        PRISM{" "}
+                        <strong className="text-[#B84700] font-medium">
+                          {prismLabel}
+                        </strong>{" "}
+                        · {gate.stageRoute} · ready{" "}
+                        {Math.round(gate.readyScore * 100)}%
+                      </span>
+                      {gate.offTopic && (
+                        <span className="border border-[#F5D0B5] bg-[#FFF1E6] text-[#B84700] text-[9px] uppercase px-1 py-px rounded-[2px]">
+                          OFF-TOPIC
+                        </span>
+                      )}
+                      {gate.resumeContradiction && (
+                        <span className="border border-[#F5D0B5] bg-[#FFF1E6] text-[#B84700] text-[9px] uppercase px-1 py-px rounded-[2px]">
+                          CONTRADICTION
+                        </span>
+                      )}
+                      {gate.promptInjection && (
+                        <span className="border border-[#F6C8C8] bg-[#FDECEC] text-[#A61B1B] text-[9px] uppercase px-1 py-px rounded-[2px]">
+                          INJECTION
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span>
+                      PRISM{" "}
+                      <strong className="text-[#B84700] font-medium">
+                        {prismLabel}
+                      </strong>{" "}
+                      · gate standby
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Stacked Proportional Bar */}
+              <div
+                className="h-1 w-full flex overflow-hidden rounded-[2px] bg-[#E6E1D8] gap-px"
+                role="img"
+                aria-label="Proportional latency breakdown across Sarvam AI pipeline"
+              >
+                {waterfallSegments.map((seg) => {
+                  const widthPct = Math.max(
+                    5,
+                    Math.round((Math.max(seg.barMs, 40) / totalWaterfallMs) * 100),
+                  );
+                  const isMeasured = seg.measuredMs !== undefined;
+                  const segTitle = isMeasured
+                    ? `${seg.product}: ${seg.measuredMs}ms (measured)`
+                    : `${seg.product}: baseline ~${seg.baselineMs}ms (not yet invoked in this session)`;
+                  return (
+                    <span
+                      key={seg.label}
+                      title={segTitle}
+                      className={`h-full transition-[width,opacity] duration-200 ${seg.color} ${
+                        isMeasured ? "opacity-100" : "opacity-30"
+                      }`}
+                      style={{ width: `${widthPct}%` }}
+                    />
+                  );
+                })}
+              </div>
+
+              <dl className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 font-mono tabular-nums">
+                {waterfallSegments.map((m) => {
+                  const isMeasured = m.measuredMs !== undefined;
+                  const segTitle = isMeasured
+                    ? `${m.product}: ${m.measuredMs}ms (measured)`
+                    : `${m.product}: baseline ~${m.baselineMs}ms (not yet invoked in this session)`;
+                  return (
+                    <div
+                      key={m.label}
+                      title={segTitle}
+                      className="inline-flex items-center gap-1 whitespace-nowrap"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`w-1.5 h-1.5 rounded-[1px] shrink-0 ${m.color} ${
+                          isMeasured ? "opacity-100" : "opacity-30"
+                        }`}
+                      />
+                      <dt className="text-[10px] text-[#5C5954]">{m.label}</dt>
+                      <dd
+                        className={`text-[10px] ${
+                          isMeasured
+                            ? m.label === "PRISM"
+                              ? "font-medium text-[#B84700]"
+                              : "font-medium text-[#141413]"
+                            : "font-normal text-[#5C5954]/65"
+                        }`}
+                      >
+                        {isMeasured
+                          ? `${m.measuredMs}ms`
+                          : hasAnyMeasured
+                            ? "—"
+                            : `~${m.baselineMs}ms`}
+                      </dd>
+                    </div>
+                  );
+                })}
+              </dl>
+            </div>
+          )}
         </div>
       )}
     </section>

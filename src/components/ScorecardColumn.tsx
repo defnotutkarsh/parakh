@@ -1,17 +1,31 @@
 "use client";
 
 import { useState } from "react";
-import { AlertTriangle, Download, Loader2 } from "lucide-react";
+import {
+  AlertTriangle,
+  ChevronDown,
+  ChevronRight,
+  Download,
+  Loader2,
+} from "lucide-react";
 import type {
   CandidateRecord,
+  LanguageMode,
   PolicyFlag,
   PrismScorecard,
+  SarvamLanguageCode,
   ThreeValued,
 } from "@/lib/types";
+import {
+  TranslateControl,
+  resolveDefaultTranslateTarget,
+} from "@/components/TranslateControl";
 
 export interface ScorecardColumnProps {
   candidate: CandidateRecord | null;
   roleTitle: string;
+  language?: LanguageMode;
+  byokKey?: string;
   totalCandidates: number;
   retryCount: number;
   isScoring?: boolean;
@@ -20,6 +34,7 @@ export interface ScorecardColumnProps {
   hiddenOnMobile?: boolean;
   onExportResultsCsv: () => void;
   onExportRetryCsv: () => void;
+  onTranslateLatency?: (ms: number) => void;
   onOpenByok?: () => void;
 }
 
@@ -36,11 +51,11 @@ const FLAG_GLYPH: Record<
   ThreeValued,
   { symbol: string; color: string; label: string }
 > = {
-  true: { symbol: "✓", color: "text-[#17663A]", label: "Verified on resume" },
+  true: { symbol: "✓", color: "text-[#17663A]", label: "On resume" },
   unknown: {
     symbol: "?",
     color: "text-[#B84700]",
-    label: "Unknown — needs voice probe",
+    label: "Missing on resume — Asha asks live",
   },
   false: { symbol: "✕", color: "text-[#A61B1B]", label: "Gap on resume" },
 };
@@ -129,13 +144,13 @@ function PolicyFlagRow({
           </span>
           <div className="inline-flex items-center gap-1.5 shrink-0 pt-px">
             {verifiedLive && (
-              <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-[#17663A] border border-[#BBE5C8] bg-[#E7F5EC] px-1 py-px rounded-[2px] whitespace-nowrap">
-                VERIFIED LIVE
+              <span className="font-mono text-[9px] tracking-[0.04em] text-[#17663A] border border-[#BBE5C8] bg-[#E7F5EC] px-1.5 py-px rounded-[2px] whitespace-nowrap">
+                Confirmed on Call
               </span>
             )}
             {flag.required !== false && (
               <span className="font-mono text-[9px] uppercase tracking-[0.06em] text-[#5C5954] whitespace-nowrap">
-                REQ
+                Required
               </span>
             )}
           </div>
@@ -169,6 +184,8 @@ function PolicyFlagRow({
 export function ScorecardColumn({
   candidate,
   roleTitle,
+  language = "hinglish",
+  byokKey = "",
   totalCandidates,
   retryCount,
   isScoring = false,
@@ -177,10 +194,25 @@ export function ScorecardColumn({
   hiddenOnMobile = false,
   onExportResultsCsv,
   onExportRetryCsv,
+  onTranslateLatency,
   onOpenByok,
 }: ScorecardColumnProps) {
+  const [showPrismConfidence, setShowPrismConfidence] = useState(false);
+  const [scorecardTranslation, setScorecardTranslation] = useState<{
+    sourceKey: string;
+    text: string;
+    target: SarvamLanguageCode;
+  } | null>(null);
+
   const scorecard = candidate?.scorecard;
   const isShortCall = Boolean(scorecard?.shortCallGuardTriggered);
+
+  const hasPrismDetails = Boolean(
+    scorecard?.confidences ||
+      (scorecard?.probabilities?.roleFit?.length ?? 0) === 5 ||
+      (scorecard?.probabilities?.communication?.length ?? 0) === 5 ||
+      (scorecard?.probabilities?.appliedRound?.length ?? 0) === 5,
+  );
 
   const lowConfidence = Boolean(
     !isShortCall &&
@@ -201,6 +233,22 @@ export function ScorecardColumn({
 
   const auditFlags = scorecard?.updatedFlags ?? candidate?.flags ?? [];
 
+  const scorecardTranslatableSource = scorecard
+    ? [
+        `Recommendation: ${VERDICT_META[scorecard.verdict].label}`,
+        ...displayReasons.map((r) => `- ${r}`),
+        ...scorecard.quotes.map((q) => `"${q}"`),
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+  const activeScorecardTranslation =
+    scorecardTranslation &&
+    scorecardTranslation.sourceKey === scorecardTranslatableSource
+      ? scorecardTranslation
+      : null;
+  const defaultScorecardTarget = resolveDefaultTranslateTarget(language, false);
+
   return (
     <section
       className={`min-w-0 w-full lg:h-full lg:min-h-0 lg:overflow-hidden ${
@@ -220,7 +268,7 @@ export function ScorecardColumn({
             aria-hidden="true"
           />
           <span className="font-mono text-[10.5px] text-[#141413]">
-            Evaluating transcript via Sarvam Prism + 105B...
+            Generating hiring scorecard...
           </span>
         </div>
       )}
@@ -240,7 +288,7 @@ export function ScorecardColumn({
               onClick={onOpenByok}
               className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#B84700] underline cursor-pointer shrink-0"
             >
-              Use BYOK
+              Add API Key
             </button>
           )}
         </div>
@@ -250,28 +298,28 @@ export function ScorecardColumn({
         <>
           <div className="shrink-0 px-5 py-4 border-b border-[#E6E1D8]">
             <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-              03 / DOSSIER
+              STEP 3 · HIRING SCORECARD
             </span>
             <h2 className="mt-2 font-serif text-[24px] leading-tight font-normal text-[#141413]">
-              No candidate loaded
+              No applicant loaded
             </h2>
           </div>
           <div className="flex-1 min-h-0 lg:overflow-y-auto px-5 py-3.5">
             <p className="text-xs text-[#5C5954] leading-relaxed">
-              Upload a resume PDF or load the sample campaign to inspect
-              deterministic policy flags before running a live screen.
+              Upload candidate resumes or load the sample role to review
+              requirements before starting a live voice screen.
             </p>
           </div>
         </>
       ) : !scorecard ? (
-        /* HONEST PRE-CALL DOSSIER (No fake Shortlist score before a voice call!) */
+        /* HONEST PRE-CALL CHECKLIST (No fake Shortlist score before a voice call!) */
         <>
           <div className="shrink-0 px-5 py-4 border-b border-[#E6E1D8]">
             <div className="flex items-center justify-between gap-2">
               <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                03 / PRE-CALL DOSSIER
+                STEP 3 · CANDIDATE CHECKLIST
               </span>
-              <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#B84700]">
+              <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#B84700] shrink-0">
                 UNSCREENED
               </span>
             </div>
@@ -303,17 +351,19 @@ export function ScorecardColumn({
             </div>
           </div>
 
-          {/* Scrollable Pre-Call Body: Resume Policy Audit + Sibling Bottom Fade */}
+          {/* Scrollable Pre-Call Body: Role Requirements + Sibling Bottom Fade */}
           <div className="relative flex-1 min-h-0 flex flex-col">
             <div className="flex-1 min-h-0 lg:overflow-y-auto pb-5">
               <div className="px-5 py-3.5">
-                <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
-                  <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                    RESUME POLICY AUDIT
-                  </span>
-                  <span className="font-mono text-[10px] text-[#5C5954]">
-                    ✓ / ? / ✕
-                  </span>
+                <div className="pb-1.5 border-b border-[#E6E1D8] space-y-1">
+                  <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                    ROLE REQUIREMENTS
+                  </div>
+                  <div className="font-mono text-[10px] text-[#5C5954]">
+                    <span className="text-[#17663A]">✓</span> On resume ·{" "}
+                    <span className="text-[#B84700]">?</span> Ask on call ·{" "}
+                    <span className="text-[#A61B1B]">✕</span> Gap
+                  </div>
                 </div>
 
                 {candidate.flags.length > 0 ? (
@@ -327,15 +377,15 @@ export function ScorecardColumn({
                   </ul>
                 ) : (
                   <p className="py-2.5 text-xs text-[#5C5954]">
-                    No policy flags evaluated yet.
+                    No role requirements checked yet.
                   </p>
                 )}
 
                 {candidate.probeQuestions.length > 0 && (
                   <p className="mt-2.5 pt-2.5 border-t border-[#EFEAE2] font-mono text-[10px] text-[#5C5954]">
-                    {candidate.probeQuestions.length} probe question
-                    {candidate.probeQuestions.length === 1 ? "" : "s"} queued in
-                    Voice Screen
+                    {candidate.probeQuestions.length} follow-up question
+                    {candidate.probeQuestions.length === 1 ? "" : "s"} ready for
+                    Asha to ask live
                   </p>
                 )}
               </div>
@@ -348,7 +398,7 @@ export function ScorecardColumn({
           </div>
         </>
       ) : (
-        /* LIVE POST-CALL PRISM SCORECARD */
+        /* LIVE POST-CALL HIRING SCORECARD */
         <>
           <div className="shrink-0 px-5 py-3.5 border-b border-[#E6E1D8]">
             <div className="flex items-center justify-between gap-2">
@@ -359,19 +409,19 @@ export function ScorecardColumn({
                     aria-hidden="true"
                   />
                 )}
-                03 / PRISM SCORECARD
+                STEP 3 · HIRING SCORECARD
               </span>
               {scorecard.candidateTurns !== undefined && (
-                <span className="font-mono text-[10px] tabular-nums text-[#5C5954]">
+                <span className="font-mono text-[10px] tabular-nums text-[#5C5954] shrink-0">
                   {scorecard.candidateTurns}{" "}
-                  {scorecard.candidateTurns === 1 ? "TURN" : "TURNS"}
+                  {scorecard.candidateTurns === 1 ? "ANSWER" : "ANSWERS"}
                 </span>
               )}
             </div>
 
             <div className="mt-2.5 flex flex-col gap-1.5">
               <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                POLICY VERDICT
+                RECOMMENDATION
               </div>
               <div className="flex items-center gap-2.5">
                 <span
@@ -394,8 +444,9 @@ export function ScorecardColumn({
                     aria-hidden="true"
                   />
                   <span>
-                    Short call · {scorecard.candidateTurns ?? 0} of 2 turns
-                    completed — Re-screen for calibrated Prism scores.
+                    Call was too short ({scorecard.candidateTurns ?? 0}/2
+                    answers) — click Re-screen Candidate to complete the
+                    scorecard.
                   </span>
                 </div>
               ) : lowConfidence ? (
@@ -404,9 +455,43 @@ export function ScorecardColumn({
                     className="w-3 h-3 stroke-[#E85D04] shrink-0"
                     aria-hidden="true"
                   />
-                  <span>Low confidence · Escalate to human</span>
+                  <span>Uncertain score · Recruiter review recommended</span>
                 </div>
               ) : null}
+
+              {scorecardTranslatableSource && (
+                <div className="mt-1.5 pt-2 border-t border-[#EFEAE2] flex flex-col gap-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#5C5954]">
+                      SHARE SUMMARY
+                    </span>
+                    <TranslateControl
+                      sourceText={scorecardTranslatableSource}
+                      defaultTarget={defaultScorecardTarget}
+                      byokKey={byokKey}
+                      translatedText={activeScorecardTranslation?.text ?? null}
+                      translatedTarget={
+                        activeScorecardTranslation?.target ?? null
+                      }
+                      onTranslated={({ text, targetLanguage, translateMs }) => {
+                        setScorecardTranslation({
+                          sourceKey: scorecardTranslatableSource,
+                          text,
+                          target: targetLanguage,
+                        });
+                        if (translateMs) onTranslateLatency?.(translateMs);
+                      }}
+                      onClear={() => setScorecardTranslation(null)}
+                      onOpenByok={onOpenByok}
+                    />
+                  </div>
+                  {activeScorecardTranslation && (
+                    <div className="rounded-[4px] border border-[#E6E1D8] bg-[#FFFFFF] px-2.5 py-2 text-[11.5px] leading-relaxed text-[#141413] whitespace-pre-line">
+                      {activeScorecardTranslation.text}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -438,7 +523,7 @@ export function ScorecardColumn({
                       lead: false,
                     },
                     {
-                      label: "Policy Match",
+                      label: "Requirements Match",
                       pct: scorecard.scores.policyMatch,
                       conf: undefined,
                       probs: undefined,
@@ -460,19 +545,22 @@ export function ScorecardColumn({
                           <div className="inline-flex items-center gap-2 shrink-0">
                             <span className="font-mono text-xs font-medium text-[#141413] tabular-nums">
                               {pct}%
-                              {metric.conf !== undefined && (
-                                <span className="ml-1.5 text-[10px] font-normal text-[#5C5954]">
-                                  conf {Math.round(metric.conf * 100)}%
-                                </span>
-                              )}
+                              {showPrismConfidence &&
+                                metric.conf !== undefined && (
+                                  <span className="ml-1.5 text-[10px] font-normal text-[#5C5954]">
+                                    conf {Math.round(metric.conf * 100)}%
+                                  </span>
+                                )}
                             </span>
-                            {hasHistogram && metric.probs && (
-                              <PrismProbHistogram
-                                bins={metric.probs}
-                                lead={metric.lead}
-                                label={metric.label}
-                              />
-                            )}
+                            {showPrismConfidence &&
+                              hasHistogram &&
+                              metric.probs && (
+                                <PrismProbHistogram
+                                  bins={metric.probs}
+                                  lead={metric.lead}
+                                  label={metric.label}
+                                />
+                              )}
                           </div>
                         </div>
                         <div
@@ -493,13 +581,43 @@ export function ScorecardColumn({
                       </div>
                     );
                   })}
+
+                  {hasPrismDetails && (
+                    <div className="pt-1 border-t border-[#EFEAE2] flex flex-col gap-1">
+                      <button
+                        type="button"
+                        aria-expanded={showPrismConfidence}
+                        onClick={() => setShowPrismConfidence((v) => !v)}
+                        className="inline-flex items-center gap-1 font-mono text-[10px] tracking-[0.06em] text-[#5C5954] hover:text-[#141413] cursor-pointer self-start"
+                      >
+                        {showPrismConfidence ? (
+                          <ChevronDown
+                            className="w-3 h-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <ChevronRight
+                            className="w-3 h-3 shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>AI Confidence (Prism)</span>
+                      </button>
+                      {showPrismConfidence && (
+                        <p className="text-[10.5px] text-[#5C5954] leading-snug">
+                          Calibrated Sarvam Prism confidence &amp; 5-bin score
+                          distributions.
+                        </p>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
               {displayReasons.length > 0 && (
                 <div className="px-5 py-3.5 border-b border-[#E6E1D8] space-y-1.5">
                   <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                    POLICY REASONS
+                    KEY TAKEAWAYS
                   </div>
                   <ul className="space-y-1">
                     {displayReasons.map((reason) => (
@@ -514,16 +632,18 @@ export function ScorecardColumn({
                 </div>
               )}
 
-              {/* Live Policy Flag Audit (comparing paper unknown -> live verified) */}
+              {/* Live Role Requirements Audit (comparing paper unknown -> confirmed on call) */}
               {auditFlags.length > 0 && (
                 <div className="px-5 py-3.5 border-b border-[#E6E1D8]">
-                  <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
-                    <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                      POLICY FLAGS
-                    </span>
-                    <span className="font-mono text-[10px] text-[#5C5954]">
-                      ✓ / ? / ✕
-                    </span>
+                  <div className="pb-1.5 border-b border-[#E6E1D8] space-y-1">
+                    <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
+                      ROLE REQUIREMENTS
+                    </div>
+                    <div className="font-mono text-[10px] text-[#5C5954]">
+                      <span className="text-[#17663A]">✓</span> On resume ·{" "}
+                      <span className="text-[#B84700]">?</span> Ask on call ·{" "}
+                      <span className="text-[#A61B1B]">✕</span> Gap
+                    </div>
                   </div>
                   <ul className="divide-y divide-[#EFEAE2]">
                     {auditFlags.map((flag) => {
@@ -547,7 +667,7 @@ export function ScorecardColumn({
 
               <div className="px-5 py-3.5 flex flex-col gap-3">
                 <div className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-                  VERBATIM EVIDENCE
+                  CANDIDATE QUOTES
                 </div>
                 {scorecard.quotes.length > 0 ? (
                   <div className="flex flex-col gap-3">
@@ -562,7 +682,7 @@ export function ScorecardColumn({
                   </div>
                 ) : (
                   <p className="text-xs text-[#5C5954]">
-                    No verbatim quotes captured yet.
+                    No candidate quotes captured yet.
                   </p>
                 )}
               </div>
@@ -576,35 +696,35 @@ export function ScorecardColumn({
         </>
       )}
 
-      {/* Compact Single-Row Formula-Safe CSV Export Footer */}
-      <div className="shrink-0 px-5 py-2.5 border-t border-[#E6E1D8] flex items-center gap-2">
+      {/* Compact Formula-Safe CSV Export Footer */}
+      <div className="shrink-0 px-5 py-2.5 border-t border-[#E6E1D8] flex flex-wrap items-center gap-2">
         <button
           type="button"
           disabled={!canExportResults}
           onClick={onExportResultsCsv}
-          title="Export all candidates and scores as formula-safe CSV"
-          className={`flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-[5px] border text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap transition-colors duration-150 ${
+          title="Export all applicants and scorecard summaries as CSV"
+          className={`flex-1 min-w-[130px] inline-flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-[5px] border text-[10.5px] font-mono tracking-[0.04em] whitespace-nowrap transition-colors duration-150 ${
             canExportResults
               ? "border-[#141413] text-[#141413] bg-[#FFFFFF] hover:bg-[#141413] hover:text-[#FAF8F5] cursor-pointer"
               : "border-[#D6CFC2] text-[#5C5954] bg-transparent cursor-not-allowed"
           }`}
         >
           <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-          <span className="truncate">Results CSV</span>
+          <span>Report CSV</span>
         </button>
 
         <button
           type="button"
           disabled={!canExportRetry}
           onClick={onExportRetryCsv}
-          title="Export unscreened and Hold candidates queued for follow-up"
-          className={`shrink-0 inline-flex items-center justify-center py-2 px-2.5 rounded-[5px] border text-[11px] font-mono uppercase tracking-[0.06em] whitespace-nowrap transition-colors duration-150 tabular-nums ${
+          title="Export unscreened and Hold applicants queued for follow-up"
+          className={`shrink-0 inline-flex items-center justify-center py-2 px-2.5 rounded-[5px] border text-[10.5px] font-mono tracking-[0.04em] whitespace-nowrap transition-colors duration-150 tabular-nums ${
             canExportRetry
               ? "border-[#E6E1D8] text-[#B84700] bg-transparent hover:border-[#141413] cursor-pointer"
               : "border-[#EFEAE2] text-[#5C5954]/60 bg-transparent cursor-not-allowed"
           }`}
         >
-          Retry CSV ({String(retryCount).padStart(2, "0")})
+          Follow-up CSV{retryCount > 0 ? ` (${retryCount})` : ""}
         </button>
       </div>
     </section>

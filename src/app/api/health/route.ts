@@ -29,6 +29,7 @@ export async function GET(request: Request) {
       decision: "sarvam-prism (/v2/systemone)",
       llm: "sarvam-105b-conversations (/v2/chat/completions)",
       tts: "bulbul:v4-flash (mp3 /text-to-speech)",
+      translate: "mayura:v1 (/translate)",
     },
   };
 

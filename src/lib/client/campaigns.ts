@@ -3,10 +3,11 @@ import {
   SAMPLE_COMPILED_JD,
   SAMPLE_JD_TEXT,
 } from "@/lib/sample-fixture";
-import type {
-  CandidateRecord,
-  CompiledJD,
-  LanguageMode,
+import {
+  LANGUAGE_PRESETS,
+  type CandidateRecord,
+  type CompiledJD,
+  type LanguageMode,
 } from "@/lib/types";
 
 export interface CampaignRecord {
@@ -53,13 +54,10 @@ const FIXED_SAMPLE_ISO = "2026-12-26T00:00:00.000Z";
 
 export function normalizeUiLanguage(lang: LanguageMode | string | undefined): LanguageMode {
   if (
-    lang === "hinglish" ||
-    lang === "en-IN" ||
-    lang === "hi-IN" ||
-    lang === "ta-IN" ||
-    lang === "kn-IN"
+    typeof lang === "string" &&
+    Object.prototype.hasOwnProperty.call(LANGUAGE_PRESETS, lang)
   ) {
-    return lang;
+    return lang as LanguageMode;
   }
   return "hinglish";
 }

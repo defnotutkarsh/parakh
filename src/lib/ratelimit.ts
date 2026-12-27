@@ -12,7 +12,12 @@ import type { ApiErrorCode } from "./types";
 export const DEMO_TURN_CAP = 8;
 export const BYOK_TURN_CAP = 14;
 
-export type RateLimitBucket = "voice-turn" | "parse-resume" | "compile-jd" | "scorecard";
+export type RateLimitBucket =
+  | "voice-turn"
+  | "parse-resume"
+  | "compile-jd"
+  | "scorecard"
+  | "translate";
 
 export interface BucketRule {
   maxRequests: number;
@@ -24,6 +29,7 @@ export const DEFAULT_BUCKET_RULES: Record<RateLimitBucket, BucketRule> = {
   "parse-resume": { maxRequests: 10, windowMs: 60_000 }, // 10 uncached parses/min
   "compile-jd": { maxRequests: 12, windowMs: 60_000 }, // 12 uncached JD compiles/min
   scorecard: { maxRequests: 12, windowMs: 60_000 }, // 12 scorecards/min
+  translate: { maxRequests: 20, windowMs: 60_000 }, // 20 uncached translations/min
 };
 
 const MAX_STORE_KEYS = 2000;

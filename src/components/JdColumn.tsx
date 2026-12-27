@@ -2,11 +2,17 @@
 
 import { useState } from "react";
 import { AlertCircle, ChevronUp, Loader2, Plus, X } from "lucide-react";
-import type {
-  CompiledCriterion,
-  CompiledJD,
-  Stage2Type,
+import {
+  type CompiledCriterion,
+  type CompiledJD,
+  type LanguageMode,
+  type SarvamLanguageCode,
+  type Stage2Type,
 } from "@/lib/types";
+import {
+  TranslateControl,
+  resolveDefaultTranslateTarget,
+} from "@/components/TranslateControl";
 
 export interface JdCompileError {
   message: string;
@@ -16,6 +22,8 @@ export interface JdCompileError {
 export interface JdColumnProps {
   jdText: string;
   compiledJd: CompiledJD | null;
+  language?: LanguageMode;
+  byokKey?: string;
   isSampleCampaign: boolean;
   isCompiling: boolean;
   compileError: JdCompileError | null;
@@ -25,26 +33,33 @@ export interface JdColumnProps {
   onLoadSample: () => void;
   onClearToCustom: () => void;
   onUpdateCompiledJd: (updater: (prev: CompiledJD) => CompiledJD) => void;
+  onTranslateLatency?: (ms: number) => void;
   onOpenByok: () => void;
 }
 
 export function JdColumn({
   jdText,
   compiledJd,
+  language = "hinglish",
+  byokKey = "",
   isSampleCampaign,
   isCompiling,
   compileError,
-  lastCompileMeta,
   onJdTextChange,
   onCompileJd,
   onLoadSample,
-  onClearToCustom,
   onUpdateCompiledJd,
+  onTranslateLatency,
   onOpenByok,
 }: JdColumnProps) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [newCriterionLabel, setNewCriterionLabel] = useState("");
   const [addingCriterion, setAddingCriterion] = useState(false);
+  const [jdTranslation, setJdTranslation] = useState<{
+    sourceKey: string;
+    text: string;
+    target: SarvamLanguageCode;
+  } | null>(null);
 
   const criteria = compiledJd?.criteria ?? [];
   const stage2Enabled = compiledJd?.stage2Enabled ?? true;
@@ -52,6 +67,21 @@ export function JdColumn({
   const canCompile = jdText.trim().length >= 20 && !isCompiling;
   const showExpanded =
     !compiledJd || isExpanded || isCompiling || Boolean(compileError);
+
+  const jdTranslatableSource = compiledJd
+    ? [
+        compiledJd.roleTitle,
+        compiledJd.summary,
+        ...criteria.map((c) => `- ${c.label}`),
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : jdText.trim();
+  const activeJdTranslation =
+    jdTranslation && jdTranslation.sourceKey === jdTranslatableSource
+      ? jdTranslation
+      : null;
+  const defaultJdTarget = resolveDefaultTranslateTarget(language, false);
 
   const handleCriterionLabelChange = (id: string, label: string) => {
     onUpdateCompiledJd((prev) => ({
@@ -106,21 +136,18 @@ export function JdColumn({
     setAddingCriterion(false);
   };
 
-  // Compact collapsed mode when compiledJd is ready
+  // Compact collapsed mode when role checklist is ready
   if (!showExpanded && compiledJd) {
-    const requiredCount = criteria.filter((c) => c.required).length;
-    const stage2Summary = stage2Enabled
-      ? stage2Type === "roleplay"
-        ? "Role-Play"
-        : "Scenario"
-      : "Probe only";
+    const mustHaveLabel =
+      criteria.length === 1 ? "1 must-have" : `${criteria.length} must-haves`;
+    const practicalSummary = stage2Enabled ? "Practical Q on" : "Practical Q off";
 
     return (
       <section className="px-4 py-2.5 sm:px-5 border-b border-[#E6E1D8] flex flex-col gap-1.5 bg-[#FAF8F5]">
-        {/* Row 1: Eyebrow + Compact Actions */}
+        {/* Row 1: Step 1 Header + Single Edit Action */}
         <div className="flex items-center justify-between gap-2">
-          <h2 className="font-mono text-[10px] font-medium tracking-[0.14em] uppercase text-[#5C5954]">
-            01 / ROLE BRIEF
+          <h2 className="font-mono text-[10px] font-medium tracking-[0.12em] uppercase text-[#5C5954] whitespace-nowrap">
+            STEP 1 · ROLE
           </h2>
           <div className="flex items-center gap-2 shrink-0">
             <button
@@ -128,23 +155,96 @@ export function JdColumn({
               onClick={() => setIsExpanded(true)}
               className="text-[11px] font-medium text-[#B84700] hover:underline transition-colors duration-150 cursor-pointer"
             >
-              Edit brief
+              Edit
             </button>
-            <span className="text-[#D6CFC2] text-[10px]" aria-hidden="true">
-              ·
-            </span>
-            {isSampleCampaign ? (
+            {!isSampleCampaign && (
+              <>
+                <span className="text-[#D6CFC2] text-[10px]" aria-hidden="true">
+                  ·
+                </span>
+                <button
+                  type="button"
+                  title="Load sample role and 3 demo resumes"
+                  onClick={() => {
+                    setIsExpanded(false);
+                    onLoadSample();
+                  }}
+                  className="text-[11px] font-medium text-[#5C5954] hover:text-[#141413] hover:underline transition-colors duration-150 cursor-pointer"
+                >
+                  Load sample
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Row 2: Calm 2-Line Role Summary + 1-Click Translate */}
+        <div className="min-w-0">
+          <div className="font-medium text-[13px] leading-snug text-[#141413] truncate">
+            {compiledJd.roleTitle}
+          </div>
+          <div className="mt-1 flex flex-wrap items-center justify-between gap-1.5">
+            <p className="text-[11px] leading-snug text-[#5C5954]">
+              {mustHaveLabel} · {practicalSummary}
+            </p>
+            <TranslateControl
+              sourceText={jdTranslatableSource}
+              defaultTarget={defaultJdTarget}
+              byokKey={byokKey}
+              translatedText={activeJdTranslation?.text ?? null}
+              translatedTarget={activeJdTranslation?.target ?? null}
+              compact
+              onTranslated={({ text, targetLanguage, translateMs }) => {
+                setJdTranslation({
+                  sourceKey: jdTranslatableSource,
+                  text,
+                  target: targetLanguage,
+                });
+                if (translateMs) onTranslateLatency?.(translateMs);
+              }}
+              onClear={() => setJdTranslation(null)}
+              onOpenByok={onOpenByok}
+            />
+          </div>
+        </div>
+
+        {activeJdTranslation && (
+          <div className="mt-1 rounded-[4px] border border-[#E6E1D8] bg-[#FFFFFF] px-2.5 py-2 text-[11px] leading-relaxed text-[#141413] whitespace-pre-line">
+            {activeJdTranslation.text}
+          </div>
+        )}
+      </section>
+    );
+  }
+
+  return (
+    <section className="px-4 py-3.5 sm:px-5 border-b border-[#E6E1D8] flex flex-col gap-3.5">
+      {/* Step 1 Header */}
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="font-mono text-[10px] font-medium tracking-[0.12em] uppercase text-[#5C5954] whitespace-nowrap">
+          STEP 1 · ROLE
+        </h2>
+        <div className="flex items-center gap-2 shrink-0">
+          {compiledJd && (
+            <button
+              type="button"
+              onClick={() => setIsExpanded(false)}
+              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#141413] hover:underline transition-colors duration-150 cursor-pointer"
+            >
+              <ChevronUp className="w-3 h-3" aria-hidden="true" />
+              <span>Done</span>
+            </button>
+          )}
+          {!isSampleCampaign && (
+            <>
+              {compiledJd && (
+                <span className="text-[#D6CFC2] text-[10px]" aria-hidden="true">
+                  ·
+                </span>
+              )}
               <button
                 type="button"
-                onClick={onClearToCustom}
-                className="text-[11px] font-medium text-[#5C5954] hover:text-[#141413] hover:underline transition-colors duration-150 cursor-pointer"
-              >
-                Paste custom JD
-              </button>
-            ) : (
-              <button
-                type="button"
-                title="Load sample role & resumes (0 API credits)"
+                title="Load sample role and 3 demo resumes"
                 onClick={() => {
                   setIsExpanded(false);
                   onLoadSample();
@@ -153,127 +253,26 @@ export function JdColumn({
               >
                 Load sample
               </button>
-            )}
-          </div>
-        </div>
-
-        {/* Row 2: Compiled Role Title + Optional Compile Stamp */}
-        <div className="flex items-baseline justify-between gap-2 min-w-0">
-          <div className="font-medium text-[13px] leading-snug text-[#141413] truncate">
-            {compiledJd.roleTitle}
-          </div>
-          {lastCompileMeta && (
-            <span
-              title={
-                lastCompileMeta.cached
-                  ? "0 API credits"
-                  : "Compiled via Sarvam 105B"
-              }
-              className="font-mono text-[9.5px] tabular-nums text-[#5C5954] shrink-0"
-            >
-              {lastCompileMeta.cached
-                ? "Cached"
-                : `Compiled · ${lastCompileMeta.ms}ms`}
-            </span>
-          )}
-        </div>
-
-        {/* Row 3: Criteria Summary + Labeled Inline Stage 2 Toggle */}
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-mono text-[10.5px] tabular-nums text-[#5C5954] truncate">
-            {String(criteria.length).padStart(2, "0")} criteria ({requiredCount}{" "}
-            req) · {stage2Summary}
-          </span>
-
-          <div className="inline-flex items-center gap-1.5 shrink-0">
-            <span className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#5C5954]">
-              Stage 2
-            </span>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={stage2Enabled}
-              aria-label="Toggle Applied Round Stage 2"
-              title="Toggle Applied Round Stage 2"
-              onClick={() =>
-                onUpdateCompiledJd((prev) => ({
-                  ...prev,
-                  stage2Enabled: !prev.stage2Enabled,
-                }))
-              }
-              className={`relative inline-flex h-[18px] w-8 shrink-0 items-center rounded-[4px] border transition-colors duration-150 cursor-pointer ${
-                stage2Enabled
-                  ? "bg-[#141413] border-[#141413]"
-                  : "bg-[#D6CFC2] border-[#CFC9BE]"
-              }`}
-            >
-              <span
-                className={`inline-block h-3 w-3 rounded-[2px] bg-[#FAF8F5] transition-transform duration-150 ${
-                  stage2Enabled ? "translate-x-[16px]" : "translate-x-[2px]"
-                }`}
-              />
-            </button>
-          </div>
-        </div>
-      </section>
-    );
-  }
-
-  return (
-    <section className="px-4 py-3.5 sm:px-5 border-b border-[#E6E1D8] flex flex-col gap-3.5">
-      {/* Eyebrow Row */}
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-mono text-[10px] font-medium tracking-[0.14em] uppercase text-[#5C5954]">
-          01 / ROLE BRIEF
-        </h2>
-        <div className="flex items-center gap-2.5 shrink-0">
-          {compiledJd && (
-            <>
-              <button
-                type="button"
-                onClick={() => setIsExpanded(false)}
-                className="inline-flex items-center gap-0.5 text-[11px] font-medium text-[#141413] hover:underline transition-colors duration-150 cursor-pointer"
-              >
-                <ChevronUp className="w-3 h-3" aria-hidden="true" />
-                <span>Collapse</span>
-              </button>
-              <span className="text-[#D6CFC2] text-[10px]" aria-hidden="true">
-                ·
-              </span>
             </>
-          )}
-          {isSampleCampaign ? (
-            <button
-              type="button"
-              onClick={onClearToCustom}
-              className="text-[11px] font-medium text-[#5C5954] hover:text-[#141413] hover:underline transition-colors duration-150 cursor-pointer"
-            >
-              Paste custom JD
-            </button>
-          ) : (
-            <button
-              type="button"
-              title="Load sample role & resumes (0 API credits)"
-              onClick={() => {
-                setIsExpanded(false);
-                onLoadSample();
-              }}
-              className="text-[11px] font-medium text-[#B84700] hover:underline transition-colors duration-150 cursor-pointer"
-            >
-              Load sample
-            </button>
           )}
         </div>
       </div>
 
       {/* Role Description Input */}
       <div className="flex flex-col gap-2">
+        {!compiledJd && (
+          <p className="text-[11.5px] leading-snug text-[#5C5954]">
+            Paste a job description below, or load our sample role to test in 1
+            click.
+          </p>
+        )}
+
         <textarea
           rows={4}
           value={jdText}
           onChange={(e) => onJdTextChange(e.target.value)}
-          aria-label="Role brief and job description"
-          placeholder="Paste any Job Description (20+ chars). Sarvam 105B compiles editable must-have criteria and a Stage 2 brief..."
+          aria-label="Job description"
+          placeholder="Paste any job description (20+ chars) — Parakh turns it into role must-haves and voice-call questions..."
           className="w-full rounded-[5px] border border-[#E6E1D8] bg-[#FFFFFF] px-3 py-2 text-[12.5px] leading-relaxed text-[#141413] placeholder:text-[#5C5954]/70 focus:outline-none focus:border-[#141413] transition-colors duration-150 resize-y"
         />
 
@@ -294,24 +293,14 @@ export function JdColumn({
             {isCompiling && (
               <Loader2 className="w-3 h-3 animate-spin" aria-hidden="true" />
             )}
-            <span>{isCompiling ? "Compiling JD..." : "Compile JD"}</span>
+            <span>
+              {isCompiling ? "Saving checklist..." : "Save Role Checklist"}
+            </span>
           </button>
 
-          <div className="font-mono text-[10px] tabular-nums text-[#5C5954]">
-            {lastCompileMeta ? (
-              <span
-                title={
-                  lastCompileMeta.cached
-                    ? "0 API credits"
-                    : "Compiled via Sarvam 105B"
-                }
-              >
-                {lastCompileMeta.cached
-                  ? "Cached"
-                  : `Compiled · ${lastCompileMeta.ms}ms`}
-              </span>
-            ) : compiledJd ? (
-              <span className="truncate max-w-[160px] inline-block align-bottom">
+          <div className="text-[10.5px] text-[#5C5954] min-w-0">
+            {compiledJd ? (
+              <span className="truncate max-w-[140px] inline-block align-bottom">
                 {compiledJd.roleTitle}
               </span>
             ) : (
@@ -319,6 +308,38 @@ export function JdColumn({
             )}
           </div>
         </div>
+
+        {jdTranslatableSource.length >= 20 && (
+          <div className="flex flex-col gap-1.5 pt-0.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-mono text-[9.5px] uppercase tracking-[0.1em] text-[#5C5954]">
+                TRANSLATE BRIEF
+              </span>
+              <TranslateControl
+                sourceText={jdTranslatableSource}
+                defaultTarget={defaultJdTarget}
+                byokKey={byokKey}
+                translatedText={activeJdTranslation?.text ?? null}
+                translatedTarget={activeJdTranslation?.target ?? null}
+                onTranslated={({ text, targetLanguage, translateMs }) => {
+                  setJdTranslation({
+                    sourceKey: jdTranslatableSource,
+                    text,
+                    target: targetLanguage,
+                  });
+                  if (translateMs) onTranslateLatency?.(translateMs);
+                }}
+                onClear={() => setJdTranslation(null)}
+                onOpenByok={onOpenByok}
+              />
+            </div>
+            {activeJdTranslation && (
+              <div className="rounded-[4px] border border-[#E6E1D8] bg-[#FFFFFF] px-2.5 py-2 text-[11.5px] leading-relaxed text-[#141413] whitespace-pre-line">
+                {activeJdTranslation.text}
+              </div>
+            )}
+          </div>
+        )}
 
         {compileError && (
           <div
@@ -338,21 +359,21 @@ export function JdColumn({
                 onClick={onOpenByok}
                 className="font-mono text-[10px] uppercase tracking-[0.06em] text-[#B84700] underline shrink-0 cursor-pointer"
               >
-                Use BYOK
+                Add API Key
               </button>
             )}
           </div>
         )}
       </div>
 
-      {/* Hairline-Divided Editable Criteria Ledger */}
+      {/* Hairline-Divided Editable Must-Haves Ledger */}
       <div className="flex flex-col">
         <div className="flex items-center justify-between pb-1.5 border-b border-[#E6E1D8]">
-          <span className="font-mono text-[10px] tracking-[0.14em] uppercase text-[#5C5954]">
-            COMPILED CRITERIA
+          <span className="font-mono text-[10px] tracking-[0.12em] uppercase text-[#5C5954]">
+            ROLE MUST-HAVES
           </span>
           <span className="font-mono text-[10px] tabular-nums text-[#5C5954]">
-            {String(criteria.length).padStart(2, "0")}
+            {criteria.length}
           </span>
         </div>
 
@@ -365,13 +386,13 @@ export function JdColumn({
                   className="py-1.5 flex items-center gap-2 text-[12.5px] leading-snug text-[#141413] group"
                 >
                   <span className="font-mono text-[10px] tabular-nums text-[#5C5954] shrink-0">
-                    {String(idx + 1).padStart(2, "0")}
+                    {idx + 1}
                   </span>
 
                   <input
                     type="text"
                     value={item.label}
-                    aria-label={`Criterion ${idx + 1}`}
+                    aria-label={`Must-have ${idx + 1}`}
                     onChange={(e) =>
                       handleCriterionLabelChange(item.id, e.target.value)
                     }
@@ -381,14 +402,14 @@ export function JdColumn({
                   <button
                     type="button"
                     onClick={() => handleToggleCriterionRequired(item.id)}
-                    title="Toggle Required vs Optional"
+                    title="Toggle Must-Have vs Optional"
                     className={`font-mono text-[9.5px] tracking-[0.06em] uppercase px-1.5 py-0.5 rounded-[3px] border shrink-0 transition-colors duration-150 cursor-pointer ${
                       item.required
                         ? "border-[#F5D0B5] bg-[#FFF1E6] text-[#B84700]"
                         : "border-[#E6E1D8] bg-transparent text-[#5C5954]"
                     }`}
                   >
-                    {item.required ? "REQ" : "OPT"}
+                    {item.required ? "MUST" : "OPT"}
                   </button>
 
                   {criteria.length > 1 && (
@@ -422,7 +443,7 @@ export function JdColumn({
                           setNewCriterionLabel("");
                         }
                       }}
-                      placeholder="Add must-have check..."
+                      placeholder="Add a role must-have..."
                       className="flex-1 min-w-0 rounded-[4px] border border-[#141413] bg-[#FFFFFF] px-2 py-1 text-xs text-[#141413] focus:outline-none"
                     />
                     <button
@@ -438,7 +459,7 @@ export function JdColumn({
                         setAddingCriterion(false);
                         setNewCriterionLabel("");
                       }}
-                      aria-label="Cancel add criterion"
+                      aria-label="Cancel adding must-have"
                       className="p-1 text-[#5C5954] hover:text-[#141413] cursor-pointer"
                     >
                       <X className="w-3.5 h-3.5" aria-hidden="true" />
@@ -454,38 +475,40 @@ export function JdColumn({
                       className="w-3 h-3 stroke-[#E85D04]"
                       aria-hidden="true"
                     />
-                    <span>Add criterion</span>
+                    <span>Add must-have</span>
                   </button>
                 )}
               </div>
             )}
           </>
         ) : (
-          <p className="py-3 text-xs text-[#5C5954] border-b border-[#E6E1D8]">
-            Paste a role brief and click{" "}
-            <strong className="font-medium text-[#141413]">Compile JD</strong> —
-            or load the sample.
+          <p className="py-3 text-xs text-[#5C5954] leading-relaxed border-b border-[#E6E1D8]">
+            Your checklist appears here once you click{" "}
+            <strong className="font-medium text-[#141413]">
+              Save Role Checklist
+            </strong>
+            .
           </p>
         )}
       </div>
 
-      {/* Stage 2 Applied Round Controls */}
+      {/* Practical Question Controls */}
       {compiledJd && (
         <div className="flex flex-col gap-2.5 pt-0.5">
           <div className="flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs font-medium text-[#141413]">
-                Applied Round · Stage 2
+                Practical Question
               </div>
               <p className="text-[11px] text-[#5C5954] mt-0.5 leading-snug">
-                Triggered via Sarvam Prism after Stage 1 probe
+                Optional short job scenario after basic resume questions
               </p>
             </div>
             <button
               type="button"
               role="switch"
               aria-checked={stage2Enabled}
-              aria-label="Toggle Applied Round Stage 2"
+              aria-label="Toggle Practical Question"
               onClick={() =>
                 onUpdateCompiledJd((prev) => ({
                   ...prev,
@@ -510,11 +533,11 @@ export function JdColumn({
             <div className="flex flex-col gap-2 pl-2.5 border-l border-[#E6E1D8]">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-mono text-[10px] tracking-[0.1em] uppercase text-[#5C5954]">
-                  ROUND TYPE
+                  FORMAT
                 </span>
                 <div
                   role="group"
-                  aria-label="Stage 2 applied round type"
+                  aria-label="Practical question format"
                   className="inline-flex border border-[#E6E1D8] rounded-[4px] bg-[#FFFFFF] overflow-hidden divide-x divide-[#E6E1D8]"
                 >
                   {(["roleplay", "scenario"] as Stage2Type[]).map((mode) => (
@@ -543,7 +566,7 @@ export function JdColumn({
               <textarea
                 rows={2}
                 value={compiledJd.stage2Brief}
-                aria-label="Stage 2 role-play or scenario brief"
+                aria-label="Practical question scenario"
                 onChange={(e) =>
                   onUpdateCompiledJd((prev) => ({
                     ...prev,
@@ -552,17 +575,6 @@ export function JdColumn({
                 }
                 className="w-full rounded-[4px] border border-[#E6E1D8] bg-[#FFFFFF] px-2.5 py-1.5 text-[11.5px] leading-relaxed text-[#141413] focus:outline-none focus:border-[#141413] resize-none"
               />
-            </div>
-          )}
-
-          {compiledJd.keyterms.length > 0 && (
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-1 border-t border-[#EFEAE2]">
-              <span className="font-mono text-[9.5px] tracking-[0.12em] uppercase text-[#5C5954]">
-                STT KEYTERMS
-              </span>
-              <span className="font-mono text-[10px] text-[#5C5954] truncate">
-                {compiledJd.keyterms.slice(0, 6).join(" · ")}
-              </span>
             </div>
           )}
         </div>

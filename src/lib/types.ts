@@ -1,15 +1,32 @@
-export type LanguageMode = "hinglish" | "en-IN" | "hi-IN" | "ta-IN" | "kn-IN";
+export type SarvamLanguageCode =
+  | "en-IN"
+  | "hi-IN"
+  | "ta-IN"
+  | "kn-IN"
+  | "te-IN"
+  | "bn-IN"
+  | "mr-IN"
+  | "gu-IN"
+  | "ml-IN"
+  | "pa-IN"
+  | "od-IN";
+
+export type LanguageMode = "hinglish" | SarvamLanguageCode;
 
 export const BYOK_HEADER = "x-sarvam-key";
 export const MAX_UPLOAD_BYTES = 4 * 1024 * 1024; // 4 MB (under Vercel 4.5 MB limit)
 export const DEMO_MAX_TURNS = 8;
 export const BYOK_MAX_TURNS = 14;
+export const MAYURA_MAX_CHARS = 1000;
+export const SARVAM_TRANSLATE_MAX_CHARS = 2000;
 
 export interface LanguagePreset {
   id: LanguageMode;
   label: string;
   shortLabel: string;
-  ttsLanguageCode: "en-IN" | "hi-IN" | "ta-IN" | "kn-IN";
+  nativeLabel?: string;
+  speakerLabel?: string;
+  ttsLanguageCode: SarvamLanguageCode;
   sttMode: "codemix" | "transcribe";
   speaker: string;
   pace?: number;
@@ -22,6 +39,8 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     id: "hinglish",
     label: "Hinglish",
     shortLabel: "Hinglish",
+    nativeLabel: "Hinglish",
+    speakerLabel: "Ritu · Warm Hinglish",
     ttsLanguageCode: "hi-IN",
     sttMode: "codemix",
     speaker: "ritu_hi_customer_warm",
@@ -34,6 +53,8 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     id: "en-IN",
     label: "Indian English",
     shortLabel: "EN",
+    nativeLabel: "English",
+    speakerLabel: "Simran · Indian English",
     ttsLanguageCode: "en-IN",
     sttMode: "codemix",
     speaker: "simran_en_customer",
@@ -45,6 +66,8 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     id: "hi-IN",
     label: "Hindi",
     shortLabel: "HI",
+    nativeLabel: "हिन्दी",
+    speakerLabel: "Ritu · Warm Hindi",
     ttsLanguageCode: "hi-IN",
     sttMode: "codemix",
     speaker: "ritu_hi_customer_warm",
@@ -57,6 +80,8 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     id: "ta-IN",
     label: "Tamil",
     shortLabel: "TA",
+    nativeLabel: "தமிழ்",
+    speakerLabel: "Nila · Tamil",
     ttsLanguageCode: "ta-IN",
     sttMode: "codemix",
     speaker: "nila_ta_customer",
@@ -69,6 +94,8 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     id: "kn-IN",
     label: "Kannada",
     shortLabel: "KN",
+    nativeLabel: "ಕನ್ನಡ",
+    speakerLabel: "Chaitra · Kannada",
     ttsLanguageCode: "kn-IN",
     sttMode: "codemix",
     speaker: "chaitra_kn_conversation",
@@ -77,7 +104,109 @@ export const LANGUAGE_PRESETS: Record<LanguageMode, LanguagePreset> = {
     promptHint:
       "Speak natural, polite conversational Kannada in Kannada script with standard workplace English terms in Latin script.",
   },
+  "te-IN": {
+    id: "te-IN",
+    label: "Telugu",
+    shortLabel: "TE",
+    nativeLabel: "తెలుగు",
+    speakerLabel: "Bindu · Telugu",
+    ttsLanguageCode: "te-IN",
+    sttMode: "codemix",
+    speaker: "bindu_te_customer",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Telugu in Telugu script with standard workplace English terms in Latin script.",
+  },
+  "bn-IN": {
+    id: "bn-IN",
+    label: "Bengali",
+    shortLabel: "BN",
+    nativeLabel: "বাংলা",
+    speakerLabel: "Roopa · Bengali",
+    ttsLanguageCode: "bn-IN",
+    sttMode: "codemix",
+    speaker: "roopa_bn_conversational",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Bengali in Bengali script with standard workplace English terms in Latin script.",
+  },
+  "mr-IN": {
+    id: "mr-IN",
+    label: "Marathi",
+    shortLabel: "MR",
+    nativeLabel: "मराठी",
+    speakerLabel: "Ishita · Marathi",
+    ttsLanguageCode: "mr-IN",
+    sttMode: "codemix",
+    speaker: "ishita_mr_conversational",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Marathi in Devanagari script with standard workplace English terms in Latin script.",
+  },
+  "gu-IN": {
+    id: "gu-IN",
+    label: "Gujarati",
+    shortLabel: "GU",
+    nativeLabel: "ગુજરાતી",
+    speakerLabel: "Pooja · Gujarati",
+    ttsLanguageCode: "gu-IN",
+    sttMode: "codemix",
+    speaker: "pooja_gu_customer",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Gujarati in Gujarati script with standard workplace English terms in Latin script.",
+  },
+  "ml-IN": {
+    id: "ml-IN",
+    label: "Malayalam",
+    shortLabel: "ML",
+    nativeLabel: "മലയാളം",
+    speakerLabel: "Anagha · Malayalam",
+    ttsLanguageCode: "ml-IN",
+    sttMode: "codemix",
+    speaker: "anagha_ml_companion",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Malayalam in Malayalam script with standard workplace English terms in Latin script.",
+  },
+  "pa-IN": {
+    id: "pa-IN",
+    label: "Punjabi",
+    shortLabel: "PA",
+    nativeLabel: "ਪੰਜਾਬੀ",
+    speakerLabel: "Ritu · Punjabi",
+    ttsLanguageCode: "pa-IN",
+    sttMode: "codemix",
+    speaker: "ritu_hi_customer_warm",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Punjabi in Gurmukhi script with standard workplace English terms in Latin script.",
+  },
+  "od-IN": {
+    id: "od-IN",
+    label: "Odia",
+    shortLabel: "OD",
+    nativeLabel: "ଓଡ଼ିଆ",
+    speakerLabel: "Ipsita · Odia",
+    ttsLanguageCode: "od-IN",
+    sttMode: "codemix",
+    speaker: "ipsita_or_customer",
+    pace: 1.03,
+    temperature: 0.65,
+    promptHint:
+      "Speak natural, polite conversational Odia in Odia script with standard workplace English terms in Latin script.",
+  },
 };
+
+export const LANGUAGE_MODE_LIST: readonly LanguageMode[] = Object.keys(
+  LANGUAGE_PRESETS,
+) as LanguageMode[];
 
 export type ThreeValued = "true" | "false" | "unknown";
 
@@ -121,6 +250,7 @@ export interface LatencyBreakdown {
   llmMs?: number;
   bulbulMs?: number;
   docAiMs?: number;
+  translateMs?: number;
   totalMs?: number;
   cachedTokens?: number;
   promptTokens?: number;
@@ -252,6 +382,7 @@ export interface HealthResponse {
     decision: string;
     llm: string;
     tts: string;
+    translate?: string;
   };
 }
 
@@ -369,5 +500,46 @@ export interface ScorecardRequest {
 export interface ScorecardResponse {
   scorecard: PrismScorecard;
   candidateStatus: CandidateStatus;
+  latency: LatencyBreakdown;
+}
+
+// --- POST /api/translate (Mayura / Sarvam Translate) ---
+
+export type TranslateModel = "mayura:v1" | "sarvam-translate:v1";
+
+export type TranslateMode =
+  | "formal"
+  | "modern-colloquial"
+  | "classic-colloquial"
+  | "code-mixed";
+
+export type TranslateOutputScript =
+  | "roman"
+  | "fully-native"
+  | "spoken-form-in-native"
+  | null;
+
+export type TranslateSourceLanguage = SarvamLanguageCode | LanguageMode | "auto";
+
+export interface TranslateRequest {
+  text: string;
+  targetLanguage: LanguageMode | SarvamLanguageCode;
+  sourceLanguage?: TranslateSourceLanguage;
+  model?: TranslateModel;
+  mode?: TranslateMode;
+  speakerGender?: "Male" | "Female";
+  outputScript?: TranslateOutputScript;
+  numeralsFormat?: "international" | "native";
+}
+
+export interface TranslateResponse {
+  translatedText: string;
+  sourceLanguageCode: string;
+  targetLanguageCode: SarvamLanguageCode;
+  model: TranslateModel;
+  mode: TranslateMode;
+  cached: boolean;
+  byokUsed: boolean;
+  requestId?: string | null;
   latency: LatencyBreakdown;
 }
