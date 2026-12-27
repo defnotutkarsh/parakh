@@ -17,7 +17,7 @@ export interface FrontDoorProps {
   byokActive: boolean;
 }
 
-const SAMPLE_AUDIO_SRC = "/audio/parakh-intro-smoke.wav";
+const SAMPLE_AUDIO_SRC = "/audio/asha-sample.mp3";
 
 function ParakhAcousticMark() {
   return (

@@ -33,7 +33,7 @@ export interface CandidateCallRoomProps {
   isSampleRole?: boolean;
 }
 
-const SAMPLE_AUDIO_SRC = "/audio/parakh-intro-smoke.wav";
+const SAMPLE_AUDIO_SRC = "/audio/asha-sample.mp3";
 
 const BUSY_LINE_FALLBACK =
   "The call line is momentarily busy. Please wait a few seconds and tap Try Again.";

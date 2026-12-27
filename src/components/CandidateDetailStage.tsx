@@ -82,7 +82,7 @@ export interface CandidateDetailStageProps {
   onOpenRoleBrief?: () => void;
 }
 
-const SAMPLE_AUDIO_SRC = "/audio/parakh-intro-smoke.wav";
+const SAMPLE_AUDIO_SRC = "/audio/asha-sample.mp3";
 
 const CLOUDBREEZE_STAGE1_CHIPS = [
   "Yes, Bengaluru & Mon–Sat works for me",
