@@ -16,6 +16,7 @@ import type {
   InterviewStage,
   PolicyFlag,
   PrismScorecard,
+  PrismStageRoute,
   ThreeValued,
   TranscriptTurn,
 } from "./types";
@@ -696,4 +697,20 @@ export function buildDualCampaignRows(
   };
 
   return { campaignRow, rosterRow };
+}
+
+/**
+ * Deterministic Stage 1 -> Stage 2 readiness gate shared by the Prism HUD snapshot
+ * and server-side routing. Requires a minimum `readyScore >= 0.45` floor on the
+ * `start_stage2` branch so high route confidence never skips uncovered Stage 1 probes.
+ */
+export function shouldStartStage2(
+  stageRoute: PrismStageRoute,
+  routeConfidence: number,
+  readyScore: number,
+): boolean {
+  return (
+    (stageRoute === "start_stage2" && routeConfidence >= 0.72 && readyScore >= 0.45) ||
+    readyScore >= 0.65
+  );
 }

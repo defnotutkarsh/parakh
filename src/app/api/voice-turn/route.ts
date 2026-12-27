@@ -2,6 +2,7 @@ import {
   chooseHonorific,
   countCandidateTurns,
   sanitizeValue,
+  shouldStartStage2,
   spokenExperience,
 } from "@/lib/policy";
 import {
@@ -502,13 +503,6 @@ export async function POST(request: Request) {
       }
       return msgs;
     };
-
-    const shouldStartStage2 = (
-      stageRoute: PrismStageRoute,
-      routeConfidence: number,
-      readyScore: number,
-    ): boolean =>
-      (stageRoute === "start_stage2" && routeConfidence >= 0.72) || readyScore >= 0.65;
 
     const parsePrismSnapshot = (
       answers: Record<string, PrismAnswer>,

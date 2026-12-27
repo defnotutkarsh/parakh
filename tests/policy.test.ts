@@ -21,6 +21,7 @@ const {
   normalizeIndianPhone,
   normalizeThreeValued,
   sanitizeValue,
+  shouldStartStage2,
   spokenExperience,
   validateCampaignCandidates,
   verdictToCandidateStatus,
@@ -395,5 +396,19 @@ describe("campaign retry, validation & dual CSV helpers", () => {
     assert.equal(pair.campaignRow.phone_number, "+919876543210");
     assert.equal(pair.campaignRow.paper_flags, "bengaluru_onsite:unknown");
     assert.equal(pair.rosterRow.verdict, "UNSCREENED");
+  });
+});
+
+describe("shouldStartStage2", () => {
+  it("blocks early Stage 2 jump when stageRoute confidence is high but readyScore is below 0.45 (4b repro)", () => {
+    assert.equal(shouldStartStage2("start_stage2", 0.9, 0.152), false);
+    assert.equal(shouldStartStage2("start_stage2", 0.95, 0.44), false);
+    assert.equal(shouldStartStage2("start_stage2", 0.71, 0.5), false);
+  });
+
+  it("allows Stage 2 when start_stage2 meets both confidence and readiness floors or readyScore >= 0.65", () => {
+    assert.equal(shouldStartStage2("start_stage2", 0.72, 0.45), true);
+    assert.equal(shouldStartStage2("probe_more", 0.5, 0.65), true);
+    assert.equal(shouldStartStage2("probe_more", 0.95, 0.64), false);
   });
 });

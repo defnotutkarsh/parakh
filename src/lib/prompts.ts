@@ -657,7 +657,8 @@ export function buildStage2IsolatedSystemPrompt(params: {
   const modeRules =
     params.stage2Type === "roleplay"
       ? `STAGE 2: LIVE ROLE-PLAY CHARACTER MODE
-- During the setup turn (when instructed by the turn directive), explain the brief in 2 crisp sentences (who they play, who you play) and ask if they are ready. Do NOT act in character on the setup turn.
+- ROLE LOCK (NEVER SWAP ROLES): The candidate ALWAYS plays the hired role; YOU ALWAYS play the counterpart (customer, buyer, or caller). Never swap roles during setup or active turns.
+- During the setup turn (when instructed by the turn directive), explain the brief in 2 crisp sentences making clear that the candidate plays the hired role and YOU play the counterpart, then ask if they are ready. Do NOT act in character on the setup turn.
 - Once the role-play starts, YOU ARE THE COUNTERPART IN THE SCENARIO BELOW — stay 100% in character until the closing turn. Never revert to interviewer habits or use an interviewer name.
 - Sound like a real, busy person on a phone call: polite, realistic, slightly skeptical, never rude or insulting.
 - Keep every reply crisp: 1 or 2 short sentences, around 10 words each.
@@ -714,7 +715,7 @@ export function buildStage2TurnDirective(params: {
 }): string | null {
   if (params.isTransitionTurn) {
     return params.stage2Type === "roleplay"
-      ? "Turn directive (SETUP ONLY): Step in briefly as the screening coordinator, introduce this live role-play in 2 short sentences (under 12 words each) naming who they play and who you play, and ask if they are ready. Do NOT start acting in character yet."
+      ? "Turn directive (SETUP ONLY): Step in briefly as the screening coordinator, introduce this live role-play in 2 short sentences (under 12 words each) making clear that the candidate plays the hired role and YOU play the counterpart (customer/buyer/caller) — NEVER swap roles — and ask if they are ready. Do NOT start acting in character yet."
       : "Turn directive (SETUP ONLY): Introduce this short practical work scenario in 2 short sentences (under 12 words each) and ask what they would check or do first.";
   }
 
@@ -754,7 +755,7 @@ RULES
 - Choose stage2Type:
   * "roleplay" for client-facing, sales, customer support, collections, hospitality, retail, or account roles.
   * "scenario" for engineering, data, product, operations, finance, QA, or technical troubleshooting roles.
-- Write stage2Brief as a crisp 2-sentence live exercise setup grounded in this JD (who plays whom, what realistic friction or problem occurs).
+- Write stage2Brief as a crisp 2-sentence live exercise setup grounded in this JD strictly in third person (state that the candidate plays the hired role and the counterpart is the customer/buyer/caller, plus the realistic friction or problem; NEVER write "You are...").
 - Extract 5 to 12 concise domain keyterms.
 - Output ONLY valid JSON matching this exact schema, with no markdown fences and no extra commentary:
 {

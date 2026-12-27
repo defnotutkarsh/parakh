@@ -56,7 +56,13 @@ describe("prompts natural-voice invariants", () => {
     const jdMsgs = buildJdCompilerMessages(SAMPLE_JD_TEXT);
     assert.equal(jdMsgs.length, 2);
     assert.match(jdMsgs[0].content, /stage2Type/);
+    assert.match(jdMsgs[0].content, /third person/i);
+    assert.match(jdMsgs[0].content, /NEVER write "You are\.\.\."/);
     assert.match(jdMsgs[1].content, /Inside Sales Associate/);
+
+    // Sample Stage 2 brief must be strictly third-person so 105B never swaps roles
+    assert.match(SAMPLE_COMPILED_JD.stage2Brief, /^The candidate plays /);
+    assert.equal(/\byou are\b/i.test(SAMPLE_COMPILED_JD.stage2Brief), false);
   });
 
   it("never uses example sentences ('e.g.') or em-dashes in spoken openers or voice prompts", () => {
@@ -336,15 +342,19 @@ describe("prompts natural-voice invariants", () => {
     const contextIdx = s2Turn2.indexOf("SCENARIO CONTEXT");
     assert.ok(rulesIdx >= 0 && contextIdx > rulesIdx);
 
+    // Explicit role lock prevents swapping candidate & counterpart roles on setup
+    assert.match(s2Turn2, /NEVER SWAP ROLES/);
+    assert.match(s2Turn2, /The candidate ALWAYS plays the hired role; YOU ALWAYS play the counterpart/);
+
     // Trailing turn directives carry per-turn transition / non-caving / closing logic
-    assert.match(
+    const setupDirective =
       buildStage2TurnDirective({
         stage2Type: "roleplay",
         stage2TurnsSoFar: 0,
         isTransitionTurn: true,
-      }) ?? "",
-      /SETUP ONLY/,
-    );
+      }) ?? "";
+    assert.match(setupDirective, /SETUP ONLY/);
+    assert.match(setupDirective, /NEVER swap roles/);
     assert.match(
       buildStage2TurnDirective({
         stage2Type: "roleplay",

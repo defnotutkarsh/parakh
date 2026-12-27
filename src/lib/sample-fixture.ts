@@ -56,7 +56,7 @@ export const SAMPLE_COMPILED_JD: CompiledJD = {
   stage2Enabled: true,
   stage2Type: "roleplay",
   stage2Brief:
-    "You are pitching a 999 rupees per month cloud billing app to a busy café owner who currently tracks bills in a notebook and feels the price is too high. The candidate plays the Inside Sales Associate calling the café owner.",
+    "The candidate plays the Inside Sales Associate pitching a 999 rupees per month cloud billing app; the counterpart is a busy café owner who tracks bills in a notebook and feels the price is too high.",
   keyterms: [
     "Inside Sales",
     "SaaS",
