@@ -1,6 +1,13 @@
 "use client";
 
-import { useCallback, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import {
   SAMPLE_CANDIDATES,
   SAMPLE_COMPILED_JD,
@@ -22,7 +29,6 @@ import {
 } from "@/lib/client/api";
 import { useVoiceSession } from "@/hooks/useVoiceSession";
 import {
-  computeCampaignKpis,
   createEmptyCampaign,
   createSampleCampaign,
   dedupeCampaignCandidates,
@@ -42,41 +48,151 @@ import {
   saveCandidateTranscript,
   subscribeTranscriptCache,
 } from "@/lib/client/transcript-cache";
-import {
-  buildResultsCsv,
-  buildRetryCampaignCsv,
-  slugifyFileName,
-  triggerCsvDownload,
-} from "@/lib/client/csv";
 import { computeResumeCacheKey } from "@/lib/client/hash";
-import { StudioHeader } from "@/components/StudioHeader";
-import { ByokDrawer } from "@/components/ByokDrawer";
+import { FrontDoor } from "@/components/FrontDoor";
+import { CandidateCallRoom } from "@/components/CandidateCallRoom";
+import { WorkspaceHeader } from "@/components/WorkspaceHeader";
 import {
-  FairChanceGuide,
-  getClientGuideDismissedSnapshot,
-  getServerGuideDismissedSnapshot,
-  setGuideDismissed,
-  subscribeGuideDismissed,
-} from "@/components/FairChanceGuide";
-import {
-  CampaignBar,
-  type StudioViewMode,
-} from "@/components/CampaignBar";
-import {
-  JdColumn,
-  type JdCompileError,
-} from "@/components/JdColumn";
-import {
-  CandidateRoster,
+  ApplicantRail,
   type RosterUploadError,
   type UploadProgressState,
-} from "@/components/CandidateRoster";
-import { VoiceScreenColumn } from "@/components/VoiceScreenColumn";
-import { ScorecardColumn } from "@/components/ScorecardColumn";
+} from "@/components/ApplicantRail";
+import {
+  CandidateDetailStage,
+  type DetailStageTab,
+  type ScorecardErrorState,
+} from "@/components/CandidateDetailStage";
+import {
+  RoleBriefDrawer,
+  type RoleBriefCompileError,
+} from "@/components/RoleBriefDrawer";
+import { JudgeInspectorDrawer } from "@/components/JudgeInspectorDrawer";
 
-type MobileStudioTab = "roster" | "voice" | "dossier";
+type AppSurface = "home" | "recruiter" | "candidate";
 
-export default function ParakhStudioPage() {
+interface FailedScorecardPayload {
+  candidateId: string;
+  transcript: TranscriptTurn[];
+  stageReached: InterviewStage;
+}
+
+interface ScopedLatencyState {
+  scopeKey: string;
+  latency: LatencyBreakdown;
+}
+
+const SAMPLE_CAMPAIGN_ID = "campaign-sample-cloudbreeze";
+const VIKRAM_SAMPLE_ID = "sample-vikram-singh";
+const ACCEPTED_UPLOAD_TYPES = ".pdf,.png,.jpg,.jpeg,.webp,.txt";
+
+function getServerUrlView(): string | null {
+  return null;
+}
+
+function getClientUrlView(): string | null {
+  if (typeof window === "undefined") return null;
+  const view = new URLSearchParams(window.location.search).get("view");
+  return view === "candidate" || view === "recruiter" ? view : null;
+}
+
+function subscribeUrlView(listener: () => void): () => void {
+  if (typeof window === "undefined") return () => {};
+  window.addEventListener("popstate", listener);
+  return () => window.removeEventListener("popstate", listener);
+}
+
+function mergeLatency(
+  prev: LatencyBreakdown | undefined,
+  incoming: LatencyBreakdown,
+): LatencyBreakdown {
+  return {
+    ...prev,
+    ...(incoming.docAiMs && incoming.docAiMs > 0
+      ? { docAiMs: incoming.docAiMs }
+      : {}),
+    ...(incoming.saarasMs && incoming.saarasMs > 0
+      ? { saarasMs: incoming.saarasMs }
+      : {}),
+    ...(incoming.prismMs && incoming.prismMs > 0
+      ? { prismMs: incoming.prismMs }
+      : {}),
+    ...(incoming.llmMs && incoming.llmMs > 0 ? { llmMs: incoming.llmMs } : {}),
+    ...(incoming.bulbulMs && incoming.bulbulMs > 0
+      ? { bulbulMs: incoming.bulbulMs }
+      : {}),
+    ...(incoming.translateMs && incoming.translateMs > 0
+      ? { translateMs: incoming.translateMs }
+      : {}),
+    ...(incoming.cachedTokens !== undefined && incoming.cachedTokens > 0
+      ? { cachedTokens: incoming.cachedTokens }
+      : {}),
+    ...(incoming.promptTokens !== undefined && incoming.promptTokens > 0
+      ? { promptTokens: incoming.promptTokens }
+      : {}),
+  };
+}
+
+function activateCloudBreezeWithVikram(): void {
+  updateCampaignStore((prev) => {
+    const existingSample = prev.campaigns.find(
+      (c) => c.id === SAMPLE_CAMPAIGN_ID,
+    );
+
+    if (!existingSample) {
+      const fresh = createSampleCampaign();
+      const vikramId =
+        fresh.candidates.find((c) => c.id === VIKRAM_SAMPLE_ID)?.id ??
+        fresh.candidates[0]?.id ??
+        null;
+      return {
+        activeCampaignId: fresh.id,
+        campaigns: [
+          { ...fresh, selectedCandidateId: vikramId },
+          ...prev.campaigns,
+        ],
+      };
+    }
+
+    const hasVikram = existingSample.candidates.some(
+      (c) => c.id === VIKRAM_SAMPLE_ID,
+    );
+    const vikramTemplate = SAMPLE_CANDIDATES.find(
+      (c) => c.id === VIKRAM_SAMPLE_ID,
+    );
+    const nextCandidates = hasVikram
+      ? existingSample.candidates
+      : vikramTemplate
+        ? [structuredClone(vikramTemplate), ...existingSample.candidates]
+        : existingSample.candidates;
+    const nextCompiledJd =
+      existingSample.compiledJd ?? structuredClone(SAMPLE_COMPILED_JD);
+    const nextJdText = existingSample.jdText.trim()
+      ? existingSample.jdText
+      : SAMPLE_JD_TEXT;
+    const targetCandidateId =
+      nextCandidates.find((c) => c.id === VIKRAM_SAMPLE_ID)?.id ??
+      nextCandidates[0]?.id ??
+      null;
+
+    return {
+      activeCampaignId: existingSample.id,
+      campaigns: prev.campaigns.map((camp) =>
+        camp.id === existingSample.id
+          ? {
+              ...camp,
+              jdText: nextJdText,
+              compiledJd: nextCompiledJd,
+              candidates: nextCandidates,
+              selectedCandidateId: targetCandidateId,
+              isSample: true,
+            }
+          : camp,
+      ),
+    };
+  });
+}
+
+export default function ParakhAppPage() {
   const store = useSyncExternalStore(
     subscribeCampaignStore,
     getClientCampaignSnapshot,
@@ -87,38 +203,59 @@ export default function ParakhStudioPage() {
     getClientTranscriptCacheSnapshot,
     getServerTranscriptCacheSnapshot,
   );
-  const guideDismissed = useSyncExternalStore(
-    subscribeGuideDismissed,
-    getClientGuideDismissedSnapshot,
-    getServerGuideDismissedSnapshot,
+  const urlView = useSyncExternalStore(
+    subscribeUrlView,
+    getClientUrlView,
+    getServerUrlView,
   );
 
-  // BYOK key stays strictly in React memory (never persisted to localStorage)
-  const [byokOpen, setByokOpen] = useState(false);
+  // Navigation surface state (URL query takes effect only on client hydration)
+  const [surfaceOverride, setSurfaceOverride] = useState<AppSurface | null>(
+    null,
+  );
+  const [directCandidateOverride, setDirectCandidateOverride] = useState<
+    boolean | null
+  >(null);
+
+  const surface: AppSurface =
+    surfaceOverride ??
+    (urlView === "candidate"
+      ? "candidate"
+      : urlView === "recruiter"
+        ? "recruiter"
+        : "home");
+
+  const isDirectCandidateLink =
+    directCandidateOverride ??
+    (surfaceOverride === null && urlView === "candidate");
+
+  // BYOK key stays strictly in React memory (never written to localStorage/sessionStorage)
   const [byokKey, setByokKey] = useState("");
-  const [viewMode, setViewMode] = useState<StudioViewMode>("recruiter");
-  const [mobileTab, setMobileTab] = useState<MobileStudioTab>("roster");
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [roleBriefOpen, setRoleBriefOpen] = useState(false);
+  const [detailTab, setDetailTab] = useState<DetailStageTab>("overview");
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
 
   const [isCompiling, setIsCompiling] = useState(false);
-  const [compileError, setCompileError] = useState<JdCompileError | null>(null);
-  const [lastCompileMeta, setLastCompileMeta] = useState<{
-    cached: boolean;
-    ms: number;
-  } | null>(null);
+  const [compileError, setCompileError] =
+    useState<RoleBriefCompileError | null>(null);
 
   const [uploadProgress, setUploadProgress] =
     useState<UploadProgressState | null>(null);
-  const [uploadError, setUploadError] = useState<RosterUploadError | null>(null);
-  const [lastUploadNotice, setLastUploadNotice] = useState<string | null>(null);
-  const [liveLatency, setLiveLatency] = useState<LatencyBreakdown | undefined>(
-    undefined,
+  const [uploadError, setUploadError] = useState<RosterUploadError | null>(
+    null,
   );
+  const [lastUploadNotice, setLastUploadNotice] = useState<string | null>(null);
+
+  const [scopedLatency, setScopedLatency] =
+    useState<ScopedLatencyState | null>(null);
   const [isScoring, setIsScoring] = useState(false);
-  const [scorecardError, setScorecardError] = useState<{
-    message: string;
-    canUseByok?: boolean;
-  } | null>(null);
-  const [scorecardJustLanded, setScorecardJustLanded] = useState(false);
+  const [scorecardError, setScorecardError] =
+    useState<ScorecardErrorState | null>(null);
+  const [failedScorecardPayload, setFailedScorecardPayload] =
+    useState<FailedScorecardPayload | null>(null);
+
+  const stageUploadInputRef = useRef<HTMLInputElement | null>(null);
 
   const activeCampaign: CampaignRecord =
     store.campaigns.find((c) => c.id === store.activeCampaignId) ??
@@ -131,43 +268,73 @@ export default function ParakhStudioPage() {
     activeCampaign.candidates[0] ??
     null;
 
-  const kpis = useMemo(
-    () => computeCampaignKpis(activeCampaign.candidates),
-    [activeCampaign.candidates],
-  );
+  const candidateScopeKey = `${activeCampaign.id}::${selectedCandidate?.id ?? ""}`;
+
+  // Clear cross-candidate transient state whenever active campaign or candidate changes
+  const [trackedScopeKey, setTrackedScopeKey] = useState(candidateScopeKey);
+  if (trackedScopeKey !== candidateScopeKey) {
+    setTrackedScopeKey(candidateScopeKey);
+    setFailedScorecardPayload(null);
+    setScorecardError(null);
+    setDetailTab("overview");
+  }
+
+  // Empty-candidate guard when entering Candidate Room (e.g. direct ?view=candidate with empty localStorage)
+  useEffect(() => {
+    if (
+      surface === "candidate" &&
+      (!activeCampaign.compiledJd || !selectedCandidate)
+    ) {
+      activateCloudBreezeWithVikram();
+    }
+  }, [surface, activeCampaign.compiledJd, selectedCandidate]);
+
+  const liveLatency: LatencyBreakdown | undefined =
+    scopedLatency && scopedLatency.scopeKey === candidateScopeKey
+      ? scopedLatency.latency
+      : undefined;
 
   const validation = useMemo(
     () => validateCampaignRoster(activeCampaign.candidates),
     [activeCampaign.candidates],
   );
 
-  const handleVoiceLatencyUpdate = useCallback((latency: LatencyBreakdown) => {
-    setLiveLatency((prev) => ({
-      ...prev,
-      ...(latency.docAiMs && latency.docAiMs > 0
-        ? { docAiMs: latency.docAiMs }
-        : {}),
-      ...(latency.saarasMs && latency.saarasMs > 0
-        ? { saarasMs: latency.saarasMs }
-        : {}),
-      ...(latency.prismMs && latency.prismMs > 0
-        ? { prismMs: latency.prismMs }
-        : {}),
-      ...(latency.llmMs && latency.llmMs > 0 ? { llmMs: latency.llmMs } : {}),
-      ...(latency.bulbulMs && latency.bulbulMs > 0
-        ? { bulbulMs: latency.bulbulMs }
-        : {}),
-      ...(latency.translateMs && latency.translateMs > 0
-        ? { translateMs: latency.translateMs }
-        : {}),
-      ...(latency.cachedTokens !== undefined && latency.cachedTokens > 0
-        ? { cachedTokens: latency.cachedTokens }
-        : {}),
-      ...(latency.promptTokens !== undefined && latency.promptTokens > 0
-        ? { promptTokens: latency.promptTokens }
-        : {}),
-    }));
-  }, []);
+  const nextUnscreenedCandidate = useMemo(() => {
+    const list = activeCampaign.candidates;
+    if (list.length <= 1 || !selectedCandidate) return null;
+    const idx = list.findIndex((c) => c.id === selectedCandidate.id);
+    if (idx < 0) return null;
+
+    for (let offset = 1; offset < list.length; offset += 1) {
+      const cand = list[(idx + offset) % list.length];
+      if (!cand.scorecard) return cand;
+    }
+    return null;
+  }, [activeCampaign.candidates, selectedCandidate]);
+
+  const handleVoiceLatencyUpdate = useCallback(
+    (latency: LatencyBreakdown) => {
+      setScopedLatency((prev) => ({
+        scopeKey: candidateScopeKey,
+        latency: mergeLatency(
+          prev && prev.scopeKey === candidateScopeKey
+            ? prev.latency
+            : undefined,
+          latency,
+        ),
+      }));
+    },
+    [candidateScopeKey],
+  );
+
+  const handleTranslateLatency = useCallback(
+    (translateMs: number) => {
+      if (translateMs > 0) {
+        handleVoiceLatencyUpdate({ translateMs });
+      }
+    },
+    [handleVoiceLatencyUpdate],
+  );
 
   const handleRequestScorecard = useCallback(
     async ({
@@ -190,7 +357,6 @@ export default function ParakhStudioPage() {
 
       setIsScoring(true);
       setScorecardError(null);
-      setScorecardJustLanded(false);
 
       try {
         const res = await scorecardApi(
@@ -234,6 +400,7 @@ export default function ParakhStudioPage() {
         }));
 
         saveCandidateTranscript(candidateId, transcript, stageReached);
+        setFailedScorecardPayload(null);
 
         handleVoiceLatencyUpdate({
           prismMs: res.latency.prismMs,
@@ -242,9 +409,9 @@ export default function ParakhStudioPage() {
           promptTokens: res.latency.promptTokens,
         });
 
-        setScorecardJustLanded(true);
-        setMobileTab("dossier");
+        setDetailTab("scorecard");
       } catch (err) {
+        setFailedScorecardPayload({ candidateId, transcript, stageReached });
         if (err instanceof ParakhApiError) {
           setScorecardError({
             message: err.message,
@@ -272,24 +439,17 @@ export default function ParakhStudioPage() {
     onRequestScorecard: handleRequestScorecard,
   });
 
-  const isCallLive =
+  const isCallActive =
     voiceSession.callStatus === "starting" ||
     voiceSession.callStatus === "speaking" ||
     voiceSession.callStatus === "listening" ||
-    voiceSession.callStatus === "processing";
-  const showScorecardHighlight =
-    scorecardJustLanded && voiceSession.callStatus === "complete";
-  const isVoiceFocusActive = isCallLive;
+    voiceSession.callStatus === "processing" ||
+    voiceSession.callStatus === "scoring";
+
   const byokActive = byokKey.trim().length > 0;
-  const showGuide = viewMode === "recruiter" && !isCallLive && !guideDismissed;
-
-  const handleToggleGuide = () => {
-    setGuideDismissed(!guideDismissed);
-  };
-
-  const handleDismissGuide = () => {
-    setGuideDismissed(true);
-  };
+  const isSampleRole = Boolean(
+    activeCampaign.isSample || activeCampaign.id === SAMPLE_CAMPAIGN_ID,
+  );
 
   const mutateActiveCampaign = (
     updater: (camp: CampaignRecord) => CampaignRecord,
@@ -305,14 +465,74 @@ export default function ParakhStudioPage() {
     }));
   };
 
-  const handleSelectCampaign = (campaignId: string) => {
+  const resetTransientCandidateState = () => {
     voiceSession.resetSession();
+    setScopedLatency(null);
+    setFailedScorecardPayload(null);
     setScorecardError(null);
-    setScorecardJustLanded(false);
+  };
+
+  // --- Surface Navigation Handlers ---
+
+  const handleTryLiveCall = () => {
+    activateCloudBreezeWithVikram();
+    resetTransientCandidateState();
+    setInspectorOpen(false);
+    setRoleBriefOpen(false);
+    setDirectCandidateOverride(false);
+    setSurfaceOverride("candidate");
+  };
+
+  const handleOpenRecruiterFromHome = () => {
+    if (!activeCampaign.compiledJd && activeCampaign.candidates.length === 0) {
+      activateCloudBreezeWithVikram();
+    }
+    setDirectCandidateOverride(false);
+    setMobileDetailOpen(false);
+    setSurfaceOverride("recruiter");
+  };
+
+  const handleReturnHome = () => {
+    if (isCallActive) {
+      voiceSession.resetSession();
+    }
+    setRoleBriefOpen(false);
+    setInspectorOpen(false);
+    setDirectCandidateOverride(false);
+    setSurfaceOverride("home");
+  };
+
+  const handleOpenCandidatePreview = () => {
+    if (!activeCampaign.compiledJd || !selectedCandidate) {
+      activateCloudBreezeWithVikram();
+    }
+    setInspectorOpen(false);
+    setRoleBriefOpen(false);
+    setDirectCandidateOverride(false);
+    setSurfaceOverride("candidate");
+  };
+
+  const handleExitCandidateToRecruiter = () => {
+    setDirectCandidateOverride(false);
+    setSurfaceOverride("recruiter");
+  };
+
+  const handleViewRecruiterScorecard = () => {
+    setDirectCandidateOverride(false);
+    setDetailTab("scorecard");
+    setMobileDetailOpen(true);
+    setSurfaceOverride("recruiter");
+  };
+
+  // --- Campaign Handlers ---
+
+  const handleSelectCampaign = (campaignId: string) => {
+    resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
     setLastUploadNotice(null);
-    setLastCompileMeta(null);
+    setDetailTab("overview");
+    setMobileDetailOpen(false);
     updateCampaignStore((prev) => ({
       ...prev,
       activeCampaignId: campaignId,
@@ -325,24 +545,17 @@ export default function ParakhStudioPage() {
       `Custom Role #${nextIndex}`,
       activeCampaign.language,
     );
-    voiceSession.resetSession();
-    setScorecardError(null);
-    setScorecardJustLanded(false);
+    resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
     setLastUploadNotice(null);
-    setLastCompileMeta(null);
+    setDetailTab("overview");
+    setMobileDetailOpen(false);
     updateCampaignStore((prev) => ({
       activeCampaignId: created.id,
       campaigns: [created, ...prev.campaigns],
     }));
-  };
-
-  const handleViewModeChange = (mode: StudioViewMode) => {
-    if (mode === "candidate") {
-      setByokOpen(false);
-    }
-    setViewMode(mode);
+    setRoleBriefOpen(true);
   };
 
   const handleRestoreSampleCampaign = () => {
@@ -350,13 +563,12 @@ export default function ParakhStudioPage() {
     const existingSample = store.campaigns.find((c) => c.id === sample.id);
     existingSample?.candidates.forEach((c) => deleteCandidateTranscript(c.id));
     sample.candidates.forEach((c) => deleteCandidateTranscript(c.id));
-    voiceSession.resetSession();
-    setScorecardError(null);
-    setScorecardJustLanded(false);
+    resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
-    setLastUploadNotice("Loaded CloudBreeze sample (3 candidates)");
-    setLastCompileMeta({ cached: true, ms: 0 });
+    setLastUploadNotice("Loaded CloudBreeze sample (3 applicants)");
+    setDetailTab("overview");
+    setMobileDetailOpen(false);
     updateCampaignStore((prev) => {
       const exists = prev.campaigns.some((c) => c.id === sample.id);
       return {
@@ -372,12 +584,12 @@ export default function ParakhStudioPage() {
     if (store.campaigns.length <= 1) return;
     const deletedCamp = store.campaigns.find((c) => c.id === campaignId);
     deletedCamp?.candidates.forEach((c) => deleteCandidateTranscript(c.id));
-    voiceSession.resetSession();
-    setScorecardError(null);
-    setScorecardJustLanded(false);
+    resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
     setLastUploadNotice(null);
+    setDetailTab("overview");
+    setMobileDetailOpen(false);
     updateCampaignStore((prev) => {
       const remaining = prev.campaigns.filter((c) => c.id !== campaignId);
       if (remaining.length === 0) {
@@ -402,13 +614,11 @@ export default function ParakhStudioPage() {
     const sampleCandidates = structuredClone(SAMPLE_CANDIDATES);
     activeCampaign.candidates.forEach((c) => deleteCandidateTranscript(c.id));
     sampleCandidates.forEach((c) => deleteCandidateTranscript(c.id));
-    voiceSession.resetSession();
-    setScorecardError(null);
-    setScorecardJustLanded(false);
+    resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
-    setLastCompileMeta({ cached: true, ms: 0 });
-    setLastUploadNotice("Loaded CloudBreeze sample JD & 3 candidates");
+    setLastUploadNotice("Loaded CloudBreeze sample role & 3 applicants");
+    setDetailTab("overview");
     mutateActiveCampaign((camp) => ({
       ...camp,
       name: "Inside Sales · CloudBreeze (Sample)",
@@ -420,29 +630,7 @@ export default function ParakhStudioPage() {
     }));
   };
 
-  const handleTryDemoCall = () => {
-    setMobileTab("voice");
-    if (!selectedCandidate || !activeCampaign.compiledJd) {
-      handleLoadSampleIntoActive();
-      return;
-    }
-    void voiceSession.startCall();
-  };
-
-  const handleClearToCustom = () => {
-    const custom = createEmptyCampaign("Custom Role Campaign", activeCampaign.language);
-    voiceSession.resetSession();
-    setScorecardError(null);
-    setScorecardJustLanded(false);
-    setCompileError(null);
-    setUploadError(null);
-    setLastCompileMeta(null);
-    setLastUploadNotice(null);
-    updateCampaignStore((prev) => ({
-      activeCampaignId: custom.id,
-      campaigns: [custom, ...prev.campaigns],
-    }));
-  };
+  // --- Role Brief / JD Handlers ---
 
   const handleCompileJd = async () => {
     const trimmed = activeCampaign.jdText.trim();
@@ -452,13 +640,7 @@ export default function ParakhStudioPage() {
     setCompileError(null);
     try {
       const res = await compileJdApi(trimmed, byokKey);
-      setLastCompileMeta({
-        cached: res.cached,
-        ms: res.latency.llmMs ?? res.latency.totalMs ?? 0,
-      });
-      if (res.latency.llmMs && res.latency.llmMs > 0) {
-        setLiveLatency((prev) => ({ ...prev, llmMs: res.latency.llmMs }));
-      }
+      handleVoiceLatencyUpdate(res.latency);
       mutateActiveCampaign((camp) => ({
         ...camp,
         name: res.compiledJd.roleTitle || camp.name,
@@ -473,7 +655,7 @@ export default function ParakhStudioPage() {
         });
       } else {
         setCompileError({
-          message: "Failed to compile JD. Check your connection and retry.",
+          message: "Failed to save role checklist. Check your connection and retry.",
         });
       }
     } finally {
@@ -491,22 +673,28 @@ export default function ParakhStudioPage() {
     });
   };
 
+  // --- Applicant Roster & Resume Upload Handlers ---
+
   const handleUploadFiles = async (files: File[]) => {
     if (!activeCampaign.compiledJd || files.length === 0) return;
 
     setUploadError(null);
     setLastUploadNotice(null);
 
+    const campaignId = activeCampaign.id;
     const compiledJd = activeCampaign.compiledJd;
     const language = activeCampaign.language;
     let parsedCount = 0;
     let cacheHits = 0;
-    let firstAddedId: string | null = null;
     const errors: RosterUploadError[] = [];
 
     for (let i = 0; i < files.length; i += 1) {
       const file = files[i];
-      setUploadProgress({ current: i + 1, total: files.length, fileName: file.name });
+      setUploadProgress({
+        current: i + 1,
+        total: files.length,
+        fileName: file.name,
+      });
 
       try {
         const buffer = await file.arrayBuffer();
@@ -533,24 +721,32 @@ export default function ParakhStudioPage() {
           if (res.cached) {
             cacheHits += 1;
           } else {
-            setLiveLatency((prev) => ({
-              ...prev,
-              docAiMs: res.latency.docAiMs ?? prev?.docAiMs,
-              llmMs: res.latency.llmMs ?? prev?.llmMs,
+            const newScopeKey = `${campaignId}::${candidate.id}`;
+            setScopedLatency((prev) => ({
+              scopeKey: newScopeKey,
+              latency: mergeLatency(
+                prev && prev.scopeKey === newScopeKey
+                  ? prev.latency
+                  : undefined,
+                res.latency,
+              ),
             }));
           }
         }
 
         parsedCount += 1;
-        if (!firstAddedId) firstAddedId = candidate.id;
 
         mutateActiveCampaign((camp) => {
           const existingIdx = camp.candidates.findIndex(
-            (c) => c.id === candidate.id || (candidate.resumeHash && c.resumeHash === candidate.resumeHash),
+            (c) =>
+              c.id === candidate.id ||
+              (candidate.resumeHash && c.resumeHash === candidate.resumeHash),
           );
           const nextCandidates =
             existingIdx >= 0
-              ? camp.candidates.map((c, idx) => (idx === existingIdx ? candidate : c))
+              ? camp.candidates.map((c, idx) =>
+                  idx === existingIdx ? candidate : c,
+                )
               : [candidate, ...camp.candidates];
 
           return {
@@ -579,13 +775,22 @@ export default function ParakhStudioPage() {
       setLastUploadNotice(
         `Parsed ${parsedCount}/${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
       );
+      setDetailTab("overview");
     }
   };
 
+  const handleTriggerUploadFromStage = () => {
+    if (!activeCampaign.compiledJd) {
+      setRoleBriefOpen(true);
+      return;
+    }
+    stageUploadInputRef.current?.click();
+  };
+
   const handleSelectCandidate = (candidateId: string) => {
-    voiceSession.resetSession();
-    setScorecardError(null);
-    setScorecardJustLanded(false);
+    resetTransientCandidateState();
+    setDetailTab("overview");
+    setMobileDetailOpen(true);
     mutateActiveCampaign((camp) => ({
       ...camp,
       selectedCandidateId: candidateId,
@@ -595,9 +800,7 @@ export default function ParakhStudioPage() {
   const handleRemoveCandidate = (candidateId: string) => {
     deleteCandidateTranscript(candidateId);
     if (selectedCandidate?.id === candidateId) {
-      voiceSession.resetSession();
-      setScorecardError(null);
-      setScorecardJustLanded(false);
+      resetTransientCandidateState();
     }
     mutateActiveCampaign((camp) => {
       const remaining = camp.candidates.filter((c) => c.id !== candidateId);
@@ -624,14 +827,13 @@ export default function ParakhStudioPage() {
     const remappedSelectedId =
       currentSelectedId && replacementMap[currentSelectedId]
         ? replacementMap[currentSelectedId]
-        : currentSelectedId && candidates.some((c) => c.id === currentSelectedId)
+        : currentSelectedId &&
+            candidates.some((c) => c.id === currentSelectedId)
           ? currentSelectedId
           : (candidates[0]?.id ?? null);
 
     if (remappedSelectedId !== currentSelectedId) {
-      voiceSession.resetSession();
-      setScorecardError(null);
-      setScorecardJustLanded(false);
+      resetTransientCandidateState();
     }
 
     setLastUploadNotice(
@@ -645,262 +847,212 @@ export default function ParakhStudioPage() {
     }));
   };
 
-  const handleNextCandidate = () => {
-    const list = activeCampaign.candidates;
-    if (list.length <= 1 || !selectedCandidate) return;
-    const idx = list.findIndex((c) => c.id === selectedCandidate.id);
-    if (idx < 0) return;
-
-    let target: CandidateRecord | undefined;
-    for (let offset = 1; offset < list.length; offset += 1) {
-      const candidate = list[(idx + offset) % list.length];
-      if (!candidate.scorecard) {
-        target = candidate;
-        break;
-      }
-    }
-    const next = target ?? list[(idx + 1) % list.length];
-    if (next) {
-      handleSelectCandidate(next.id);
+  const handleNextUnscreened = () => {
+    if (nextUnscreenedCandidate) {
+      handleSelectCandidate(nextUnscreenedCandidate.id);
     }
   };
 
-  const handleExportResultsCsv = () => {
-    if (activeCampaign.candidates.length === 0) return;
-    const roleTitle = activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name;
-    const csv = buildResultsCsv(
-      activeCampaign.name,
-      roleTitle,
-      activeCampaign.candidates,
-    );
-    triggerCsvDownload(
-      `${slugifyFileName(activeCampaign.name)}-results.csv`,
-      csv,
-    );
+  const handleRetryScoring = () => {
+    if (isScoring) return;
+    if (failedScorecardPayload) {
+      void handleRequestScorecard(failedScorecardPayload);
+      return;
+    }
+    if (!selectedCandidate) return;
+    const fallbackTranscript =
+      voiceSession.transcript.length > 0
+        ? voiceSession.transcript
+        : (transcriptCache[selectedCandidate.id]?.transcript ?? []);
+    void handleRequestScorecard({
+      candidateId: selectedCandidate.id,
+      transcript: fallbackTranscript,
+      stageReached: voiceSession.stage,
+    });
   };
 
-  const handleExportRetryCsv = () => {
-    if (kpis.retry === 0) return;
-    const roleTitle = activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name;
-    const csv = buildRetryCampaignCsv(
-      activeCampaign.name,
-      roleTitle,
-      activeCampaign.candidates,
-    );
-    triggerCsvDownload(
-      `${slugifyFileName(activeCampaign.name)}-retry-campaign.csv`,
-      csv,
-    );
-  };
-
-  return (
-    <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col bg-[#FAF8F5] text-[#141413]">
-      <StudioHeader
+  // --- Surface 3: Standalone 0-Leak Candidate Call Room ---
+  if (surface === "candidate") {
+    return (
+      <CandidateCallRoom
+        candidate={selectedCandidate}
+        compiledJd={activeCampaign.compiledJd}
         language={activeCampaign.language}
         onLanguageChange={handleLanguageChange}
-        byokOpen={byokOpen}
-        byokActive={byokActive}
-        onToggleByok={() => setByokOpen((v) => !v)}
-        guideOpen={showGuide}
-        onToggleGuide={isCallLive ? undefined : handleToggleGuide}
-        candidateView={viewMode === "candidate"}
-      >
-        <ByokDrawer
-          open={byokOpen}
-          byokKey={byokKey}
-          onChange={setByokKey}
-          onClear={() => setByokKey("")}
-          onClose={() => setByokOpen(false)}
-        />
-      </StudioHeader>
+        session={voiceSession}
+        isDirectCandidateLink={isDirectCandidateLink}
+        onExitToRecruiter={handleExitCandidateToRecruiter}
+        onViewRecruiterScorecard={handleViewRecruiterScorecard}
+        isSampleRole={isSampleRole}
+      />
+    );
+  }
 
-      <CampaignBar
+  // --- Surface 1: Front Door ---
+  if (surface === "home") {
+    return (
+      <>
+        <FrontDoor
+          onTryLiveCall={handleTryLiveCall}
+          onOpenRecruiter={handleOpenRecruiterFromHome}
+          onOpenInspector={() => setInspectorOpen(true)}
+          byokActive={byokActive}
+        />
+
+        <JudgeInspectorDrawer
+          open={inspectorOpen}
+          onClose={() => setInspectorOpen(false)}
+          byokKey={byokKey}
+          onSaveByokKey={(key) => setByokKey(key.trim())}
+          onClearByokKey={() => setByokKey("")}
+          language={activeCampaign.language}
+          activeSpeaker={voiceSession.activeSpeaker}
+          liveLatency={liveLatency}
+          prismGate={voiceSession.lastPrismGate}
+          scorecard={selectedCandidate?.scorecard ?? null}
+          candidateName={selectedCandidate?.name ?? null}
+        />
+      </>
+    );
+  }
+
+  // --- Surface 2: Guided Recruiter Workspace ---
+  const savedTranscript = selectedCandidate
+    ? (transcriptCache[selectedCandidate.id]?.transcript ?? null)
+    : null;
+
+  return (
+    <div className="min-h-screen flex flex-col bg-[#FAF6F0] text-[#1C1917]">
+      <WorkspaceHeader
         campaigns={store.campaigns}
-        activeCampaignId={activeCampaign.id}
-        kpis={kpis}
-        viewMode={viewMode}
-        activeRoleTitle={activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name}
+        activeCampaign={activeCampaign}
+        byokActive={byokActive}
+        isCallActive={isCallActive}
+        inspectorOpen={inspectorOpen}
+        onReturnHome={handleReturnHome}
         onSelectCampaign={handleSelectCampaign}
         onCreateCampaign={handleCreateCampaign}
         onRestoreSampleCampaign={handleRestoreSampleCampaign}
         onDeleteCampaign={handleDeleteCampaign}
-        onViewModeChange={handleViewModeChange}
+        onOpenRoleBrief={() => setRoleBriefOpen(true)}
+        onLanguageChange={handleLanguageChange}
+        onOpenInspector={() => setInspectorOpen(true)}
       />
 
-      {showGuide && (
-        <FairChanceGuide
-          onTryDemoCall={handleTryDemoCall}
-          onDismiss={handleDismissGuide}
-        />
-      )}
-
-      {viewMode === "recruiter" && (
-        <nav
-          aria-label="Studio workspace sections"
-          className="lg:hidden shrink-0 border-b border-[#E6E1D8] bg-[#FAF8F5] grid grid-cols-3 divide-x divide-[#E6E1D8]"
+      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] flex-1 min-h-[calc(100vh-56px)]">
+        <div
+          className={`${
+            mobileDetailOpen ? "hidden lg:flex" : "flex"
+          } flex-col min-w-0`}
         >
-          {(
-            [
-              {
-                id: "roster" as const,
-                label: `1. People (${activeCampaign.candidates.length})`,
-              },
-              { id: "voice" as const, label: "2. Call" },
-              { id: "dossier" as const, label: "3. Summary" },
-            ] as const
-          ).map((tab) => {
-            const active = mobileTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setMobileTab(tab.id)}
-                className={`relative py-2 px-2 font-mono text-[10.5px] tracking-[0.04em] text-center truncate transition-colors duration-150 cursor-pointer ${
-                  active
-                    ? "bg-[#FFFFFF] text-[#141413] font-medium"
-                    : "text-[#5C5954] hover:text-[#141413]"
-                }`}
-              >
-                {tab.label}
-                {active && (
-                  <span
-                    aria-hidden="true"
-                    className="absolute inset-x-0 bottom-0 h-[2px] bg-[#141413]"
-                  />
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      )}
-
-      {viewMode === "candidate" ? (
-        <main className="max-w-[1600px] w-full mx-auto flex-1 lg:min-h-0 lg:overflow-hidden flex justify-center">
-          <VoiceScreenColumn
-            language={activeCampaign.language}
-            candidate={selectedCandidate}
-            compiledJd={activeCampaign.compiledJd}
-            session={voiceSession}
-            savedTranscript={
-              selectedCandidate
-                ? (transcriptCache[selectedCandidate.id]?.transcript ?? null)
-                : null
-            }
-            latency={liveLatency}
-            byokActive={byokActive}
-            candidateView
-            onOpenByok={() => setByokOpen(true)}
+          <ApplicantRail
+            candidates={activeCampaign.candidates}
+            selectedId={selectedCandidate?.id ?? null}
+            hasCompiledJd={Boolean(activeCampaign.compiledJd)}
+            uploadProgress={uploadProgress}
+            uploadError={uploadError}
+            lastUploadNotice={lastUploadNotice}
+            validation={validation}
+            onSelect={handleSelectCandidate}
+            onUploadFiles={handleUploadFiles}
+            onRemoveCandidate={handleRemoveCandidate}
+            onOpenRoleBrief={() => setRoleBriefOpen(true)}
+            onOpenInspector={() => setInspectorOpen(true)}
+            onDedupe={handleDedupeCandidates}
+            onLoadSampleApplicants={handleLoadSampleIntoActive}
           />
-        </main>
-      ) : (
-        <main className="max-w-[1600px] w-full mx-auto flex-1 lg:min-h-0 lg:overflow-hidden grid grid-cols-1 lg:grid-cols-[272px_minmax(0,1fr)_336px] xl:grid-cols-[312px_minmax(0,1fr)_400px] 2xl:grid-cols-[340px_minmax(0,1fr)_440px] lg:divide-x divide-[#E6E1D8] lg:border-x lg:border-[#E6E1D8]">
-          <aside
-            className={`${
-              mobileTab === "roster" ? "flex" : "hidden lg:flex"
-            } relative min-w-0 lg:h-full lg:min-h-0 lg:overflow-hidden flex-col bg-[#FAF8F5] transition-opacity duration-200 ${
-              isVoiceFocusActive ? "lg:opacity-65 hover:opacity-100" : ""
-            }`}
-          >
-            <div className="flex-1 min-h-0 lg:overflow-y-auto overflow-x-hidden flex flex-col pb-5">
-              <JdColumn
-                jdText={activeCampaign.jdText}
-                compiledJd={activeCampaign.compiledJd}
-                language={activeCampaign.language}
-                byokKey={byokKey}
-                isSampleCampaign={Boolean(activeCampaign.isSample)}
-                isCompiling={isCompiling}
-                compileError={compileError}
-                lastCompileMeta={lastCompileMeta}
-                onJdTextChange={(jdText) =>
-                  mutateActiveCampaign((camp) => ({ ...camp, jdText }))
-                }
-                onCompileJd={() => {
-                  void handleCompileJd();
-                }}
-                onLoadSample={handleLoadSampleIntoActive}
-                onClearToCustom={handleClearToCustom}
-                onUpdateCompiledJd={handleUpdateCompiledJd}
-                onTranslateLatency={(ms) =>
-                  handleVoiceLatencyUpdate({ translateMs: ms })
-                }
-                onOpenByok={() => setByokOpen(true)}
-              />
-              <CandidateRoster
-                candidates={activeCampaign.candidates}
-                selectedId={selectedCandidate?.id ?? null}
-                hasCompiledJd={Boolean(activeCampaign.compiledJd)}
-                uploadProgress={uploadProgress}
-                uploadError={uploadError}
-                lastUploadNotice={lastUploadNotice}
-                validation={validation}
-                onSelect={handleSelectCandidate}
-                onUploadFiles={(files) => {
-                  void handleUploadFiles(files);
-                }}
-                onRemoveCandidate={handleRemoveCandidate}
-                onOpenByok={() => setByokOpen(true)}
-                onDedupe={handleDedupeCandidates}
-              />
-            </div>
-            <div
-              aria-hidden="true"
-              className="hidden lg:block pointer-events-none absolute inset-x-0 bottom-0 h-6 bg-gradient-to-t from-[#FAF8F5] to-transparent"
-            />
-          </aside>
+        </div>
 
-          <VoiceScreenColumn
-            language={activeCampaign.language}
+        <div
+          className={`${
+            mobileDetailOpen ? "block" : "hidden lg:block"
+          } min-w-0`}
+        >
+          <CandidateDetailStage
             candidate={selectedCandidate}
             compiledJd={activeCampaign.compiledJd}
-            session={voiceSession}
-            savedTranscript={
-              selectedCandidate
-                ? (transcriptCache[selectedCandidate.id]?.transcript ?? null)
-                : null
-            }
-            latency={liveLatency}
-            byokActive={byokActive}
+            language={activeCampaign.language}
             byokKey={byokKey}
-            hasNextCandidate={activeCampaign.candidates.length > 1}
-            onNextCandidate={handleNextCandidate}
-            onTranslateLatency={(ms) =>
-              handleVoiceLatencyUpdate({ translateMs: ms })
-            }
-            onOpenByok={() => setByokOpen(true)}
-            hiddenOnMobile={mobileTab !== "voice"}
+            session={voiceSession}
+            savedTranscript={savedTranscript}
+            activeTab={detailTab}
+            onTabChange={setDetailTab}
+            isScoring={isScoring}
+            scorecardError={scorecardError}
+            onRetryScoring={handleRetryScoring}
+            onOpenCandidatePreview={handleOpenCandidatePreview}
+            onOpenInspector={() => setInspectorOpen(true)}
+            onTranslateLatency={handleTranslateLatency}
+            onBeforeStartCall={() => {
+              setScorecardError(null);
+              setFailedScorecardPayload(null);
+            }}
+            hasNextUnscreened={Boolean(nextUnscreenedCandidate)}
+            onNextUnscreened={handleNextUnscreened}
+            totalCandidates={activeCampaign.candidates.length}
+            onBackToList={() => setMobileDetailOpen(false)}
+            onTriggerUpload={handleTriggerUploadFromStage}
+            onLoadSampleApplicants={handleLoadSampleIntoActive}
+            onOpenRoleBrief={() => setRoleBriefOpen(true)}
           />
+        </div>
+      </main>
 
-          <div
-            className={`${
-              mobileTab === "dossier" ? "flex" : "hidden lg:flex"
-            } min-w-0 lg:h-full lg:min-h-0 transition-opacity duration-200 ${
-              isVoiceFocusActive ? "lg:opacity-65 hover:opacity-100" : ""
-            }`}
-          >
-            <ScorecardColumn
-              candidate={selectedCandidate}
-              roleTitle={
-                activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name
-              }
-              language={activeCampaign.language}
-              byokKey={byokKey}
-              totalCandidates={activeCampaign.candidates.length}
-              retryCount={kpis.retry}
-              isScoring={isScoring && voiceSession.callStatus !== "speaking"}
-              scorecardError={scorecardError}
-              focusHighlight={showScorecardHighlight}
-              hiddenOnMobile={mobileTab !== "dossier"}
-              onExportResultsCsv={handleExportResultsCsv}
-              onExportRetryCsv={handleExportRetryCsv}
-              onTranslateLatency={(ms) =>
-                handleVoiceLatencyUpdate({ translateMs: ms })
-              }
-              onOpenByok={() => setByokOpen(true)}
-            />
-          </div>
-        </main>
-      )}
+      <input
+        ref={stageUploadInputRef}
+        type="file"
+        multiple
+        accept={ACCEPTED_UPLOAD_TYPES}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="hidden"
+        onChange={(event) => {
+          const picked = Array.from(event.target.files ?? []);
+          event.target.value = "";
+          if (picked.length > 0) {
+            void handleUploadFiles(picked);
+          }
+        }}
+      />
+
+      <RoleBriefDrawer
+        open={roleBriefOpen}
+        onClose={() => setRoleBriefOpen(false)}
+        jdText={activeCampaign.jdText}
+        compiledJd={activeCampaign.compiledJd}
+        language={activeCampaign.language}
+        byokKey={byokKey}
+        isSampleCampaign={isSampleRole}
+        isCompiling={isCompiling}
+        compileError={compileError}
+        onJdTextChange={(jdText) =>
+          mutateActiveCampaign((camp) => ({ ...camp, jdText }))
+        }
+        onCompileJd={() => {
+          void handleCompileJd();
+        }}
+        onLoadSample={handleLoadSampleIntoActive}
+        onUpdateCompiledJd={handleUpdateCompiledJd}
+        onTranslateLatency={handleTranslateLatency}
+        onOpenInspector={() => {
+          setRoleBriefOpen(false);
+          setInspectorOpen(true);
+        }}
+      />
+
+      <JudgeInspectorDrawer
+        open={inspectorOpen}
+        onClose={() => setInspectorOpen(false)}
+        byokKey={byokKey}
+        onSaveByokKey={(key) => setByokKey(key.trim())}
+        onClearByokKey={() => setByokKey("")}
+        language={activeCampaign.language}
+        activeSpeaker={voiceSession.activeSpeaker}
+        liveLatency={liveLatency}
+        prismGate={voiceSession.lastPrismGate}
+        scorecard={selectedCandidate?.scorecard ?? null}
+        candidateName={selectedCandidate?.name ?? null}
+      />
     </div>
   );
 }

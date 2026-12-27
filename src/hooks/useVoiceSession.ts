@@ -1526,7 +1526,7 @@ export function useVoiceSession(
         recordingModeRef.current = "ptt";
         setRecordingModeState("ptt");
         setMicNotice(
-          "Mic permission blocked — switched to Push-to-Talk or text fallback.",
+          "Mic permission blocked — switched to Tap to Speak or text fallback.",
         );
       }
       if (sessionGenRef.current !== gen) return;
@@ -1759,7 +1759,7 @@ export function useVoiceSession(
           recordingModeRef.current = "ptt";
           setRecordingModeState("ptt");
           setMicNotice(
-            "Auto-VAD needs microphone permission — switched to Push-to-Talk.",
+            "Hands-Free needs microphone permission — switched to Tap to Speak.",
           );
         }
         return;
