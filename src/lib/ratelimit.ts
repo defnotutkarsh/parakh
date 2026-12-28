@@ -17,7 +17,8 @@ export type RateLimitBucket =
   | "parse-resume"
   | "compile-jd"
   | "scorecard"
-  | "translate";
+  | "translate"
+  | "telephony-dial";
 
 export interface BucketRule {
   maxRequests: number;
@@ -30,6 +31,7 @@ export const DEFAULT_BUCKET_RULES: Record<RateLimitBucket, BucketRule> = {
   "compile-jd": { maxRequests: 12, windowMs: 60_000 }, // 12 uncached JD compiles/min
   scorecard: { maxRequests: 12, windowMs: 60_000 }, // 12 scorecards/min
   translate: { maxRequests: 20, windowMs: 60_000 }, // 20 uncached translations/min
+  "telephony-dial": { maxRequests: 10, windowMs: 60_000 }, // 10 dial/dry-run calls/min per IP
 };
 
 const MAX_STORE_KEYS = 2000;

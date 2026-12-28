@@ -24,6 +24,7 @@ describe("SlidingWindowRateLimiter", () => {
       "compile-jd": { maxRequests: 2, windowMs: 10_000 },
       scorecard: { maxRequests: 2, windowMs: 10_000 },
       translate: { maxRequests: 2, windowMs: 10_000 },
+      "telephony-dial": { maxRequests: 2, windowMs: 10_000 },
     });
 
     const r1 = limiter.check({ ip: "10.0.0.1", bucket: "voice-turn", isByok: false, nowMs: 1000 });
@@ -53,6 +54,7 @@ describe("SlidingWindowRateLimiter", () => {
       "compile-jd": { maxRequests: 1, windowMs: 60_000 },
       scorecard: { maxRequests: 1, windowMs: 60_000 },
       translate: { maxRequests: 1, windowMs: 60_000 },
+      "telephony-dial": { maxRequests: 1, windowMs: 60_000 },
     });
 
     for (let i = 0; i < 5; i++) {

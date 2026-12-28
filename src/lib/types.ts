@@ -543,3 +543,32 @@ export interface TranslateResponse {
   requestId?: string | null;
   latency: LatencyBreakdown;
 }
+
+// --- POST /api/telephony/dial & /api/telephony/xml (BYOK-Only PSTN Adapter) ---
+
+export const TELEPHONY_PROVIDER_HEADER = "x-telephony-provider";
+export const TELEPHONY_ID_HEADER = "x-telephony-id";
+export const TELEPHONY_TOKEN_HEADER = "x-telephony-token";
+export const TELEPHONY_FROM_HEADER = "x-telephony-from";
+export const TELEPHONY_STREAM_URL_HEADER = "x-telephony-stream-url";
+
+export type TelephonyProvider = "plivo" | "twilio";
+
+export interface TelephonyDialRequest {
+  provider: TelephonyProvider;
+  toNumber: string;
+  fromNumber: string;
+  candidateName: string;
+  roleTitle: string;
+  streamWssUrl: string;
+  dryRun?: boolean;
+}
+
+export interface TelephonyDialResponse {
+  dryRun: boolean;
+  provider: TelephonyProvider;
+  callId?: string;
+  status: string;
+  answerXml: string;
+  streamUrlRedacted: string;
+}
