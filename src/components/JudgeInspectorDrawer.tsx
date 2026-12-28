@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -41,6 +41,7 @@ import {
   telephonyDialApi,
   type TelephonyByokConfig,
 } from "@/lib/client/api";
+import { isValidE164, isValidWssUrl } from "@/lib/client/call-batch";
 import { isCallScoreMissing } from "@/lib/policy";
 
 export interface JudgeInspectorDrawerProps {
@@ -56,6 +57,10 @@ export interface JudgeInspectorDrawerProps {
   scorecard?: PrismScorecard | null;
   candidateName?: string | null;
   candidatePhone?: string | null;
+  /** Sample applicants have made-up numbers, so they must never be rung. */
+  candidateIsSample?: boolean;
+  /** Opens straight at the phone line settings. */
+  startAtPhoneLine?: boolean;
   roleTitle?: string | null;
   telephonyConfig?: TelephonyByokConfig;
   onChangeTelephonyConfig?: (next: TelephonyByokConfig) => void;
@@ -81,23 +86,6 @@ function clampPct(value: number): number {
 function formatUploadLimitMb(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
-}
-
-const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
-
-function isValidE164(value: string): boolean {
-  return E164_PATTERN.test(value.trim());
-}
-
-function isValidWssUrl(value: string): boolean {
-  const trimmed = value.trim();
-  if (!trimmed.startsWith("wss://")) return false;
-  try {
-    const parsed = new URL(trimmed);
-    return parsed.protocol === "wss:" && parsed.hostname.length > 0;
-  } catch {
-    return false;
-  }
 }
 
 function isDialableCandidatePhone(value: string): boolean {
@@ -223,6 +211,8 @@ function JudgeInspectorDrawerPanel({
   scorecard = null,
   candidateName = null,
   candidatePhone = null,
+  candidateIsSample = false,
+  startAtPhoneLine = false,
   roleTitle = null,
   telephonyConfig = EMPTY_TELEPHONY_CONFIG,
   onChangeTelephonyConfig,
@@ -240,8 +230,12 @@ function JudgeInspectorDrawerPanel({
   const [keyStatusNote, setKeyStatusNote] = useState<string | null>(null);
   const [healthNonce, setHealthNonce] = useState(0);
 
-  // Collapsible Section E — Outbound PSTN (BYOK · Preview), memory-only via parent state
-  const [pstnExpanded, setPstnExpanded] = useState(false);
+  // Collapsible Section E — phone line, memory-only via parent state
+  const [pstnExpanded, setPstnExpanded] = useState(startAtPhoneLine);
+  const phoneLineRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (startAtPhoneLine) phoneLineRef.current?.scrollIntoView({ block: "start" });
+  }, [startAtPhoneLine]);
   const [pstnTokenRevealed, setPstnTokenRevealed] = useState(false);
   const [pstnBusyMode, setPstnBusyMode] = useState<"dry" | "live" | null>(null);
   const [pstnError, setPstnError] = useState<string | null>(null);
@@ -362,6 +356,7 @@ function JudgeInspectorDrawerPanel({
 
   const canPlaceLiveCall =
     pstnBusyMode === null &&
+    !candidateIsSample &&
     hasPstnCredentials &&
     hasValidCandidatePhone &&
     hasValidFromNumber &&
@@ -1132,9 +1127,10 @@ function JudgeInspectorDrawerPanel({
             )}
           </section>
 
-          {/* SECTION E — Outbound PSTN (BYOK · Preview, strictly memory-only) */}
+          {/* SECTION E — Phone line (BYOK, strictly memory-only) */}
           <section
-            aria-label="Outbound PSTN BYOK Preview"
+            ref={phoneLineRef}
+            aria-label="Phone line"
             className="rounded-xl bg-white border border-line shadow-[var(--shadow-card)] overflow-hidden"
           >
             <button
@@ -1149,7 +1145,7 @@ function JudgeInspectorDrawerPanel({
                   aria-hidden="true"
                 />
                 <span className="text-sm font-semibold text-ink truncate">
-                  Outbound PSTN (BYOK · Preview)
+                  Phone line (Plivo or Twilio)
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
@@ -1175,8 +1171,9 @@ function JudgeInspectorDrawerPanel({
             {pstnExpanded && (
               <div className="px-4 pb-4 pt-3 border-t border-line space-y-3.5">
                 <p className="rounded-lg border border-warm-border bg-warm-soft px-3 py-2 text-xs text-warm-text leading-relaxed">
-                  BYOK preview — live PSTN audio requires an external WSS media
-                  bridge; browser calls stay 100% serverless on Vercel.
+                  Used by &ldquo;Call everyone&rdquo;. You also need your own
+                  audio bridge: a server that carries sound between the phone
+                  call and Asha. Without it the phone rings but nobody speaks.
                 </p>
 
                 {/* Target Candidate Summary */}
@@ -1371,7 +1368,9 @@ function JudgeInspectorDrawerPanel({
                       type="button"
                       disabled={!canPlaceLiveCall}
                       title={
-                        !canPlaceLiveCall
+                        candidateIsSample
+                          ? "Sample applicants have made-up numbers, so they can't be called"
+                          : !canPlaceLiveCall
                           ? "Enter Auth ID, Auth Token, E.164 Caller ID, wss:// Media Bridge URL, and select an applicant with a phone number"
                           : "Place live BYOK outbound call via your own telephony account"
                       }

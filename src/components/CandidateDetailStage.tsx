@@ -21,11 +21,13 @@ import {
   Mic,
   Phone,
   PhoneOff,
+  Play,
   RotateCcw,
   Send,
   Users,
   VolumeX,
 } from "lucide-react";
+import { useCallRecording } from "@/hooks/useCallRecording";
 import type { UseVoiceSessionReturn } from "@/hooks/useVoiceSession";
 import { isCallScoreMissing } from "@/lib/policy";
 import type {
@@ -44,8 +46,10 @@ import {
   UnscoredCallNotice,
 } from "@/components/ApplicantOverview";
 import { AshaIntroPanel } from "@/components/AshaIntroPanel";
+import { CallRecordingPlayer } from "@/components/CallRecordingPlayer";
 import { CallVoiceStage } from "@/components/CallVoiceStage";
 import { getDisplayLanguageName } from "@/components/LanguagePicker";
+import { RecordedBadge, RecordingNotice } from "@/components/RecordingNotice";
 import {
   TranslateControl,
   resolveDefaultTranslateTarget,
@@ -65,6 +69,9 @@ export interface CandidateDetailStageProps {
   byokKey: string;
   session: UseVoiceSessionReturn;
   savedTranscript?: TranscriptTurn[] | null;
+  /** Audio of the saved call, when it was recorded. */
+  recordingId?: string | null;
+  onRecordingDeleted?: () => void;
   /** The last call is saved, but its scorecard was never made. */
   hasUnscoredCall?: boolean;
   activeTab: DetailStageTab;
@@ -224,6 +231,8 @@ export function CandidateDetailStage({
   byokKey,
   session,
   savedTranscript = null,
+  recordingId = null,
+  onRecordingDeleted,
   hasUnscoredCall = false,
   activeTab,
   onTabChange,
@@ -257,6 +266,10 @@ export function CandidateDetailStage({
   const isCallActive =
     session.callStatus !== "idle" && session.callStatus !== "complete";
   const candidateId = candidate?.id ?? "";
+
+  // Only while its player is on screen: during a call the last clips are still saving
+  const playableId = activeTab === "call" && !isCallActive ? recordingId : null;
+  const recording = useCallRecording(playableId);
 
   // Component-local elapsed call timer (active during call, reset on new call)
   useEffect(() => {
@@ -705,6 +718,7 @@ export function CandidateDetailStage({
                         : "Part 1 of 2: Quick questions"}
                   </p>
                   <p className="flex items-center gap-4 text-ink-secondary tabular-nums">
+                    {isCallActive && session.isCallRecorded && <RecordedBadge />}
                     <span>{displayLangName}</span>
                     <span>
                       Turn {session.turnCount} of {session.maxTurns}
@@ -799,6 +813,10 @@ export function CandidateDetailStage({
                     </button>
                   </div>
                 </div>
+              )}
+
+              {!isCallActive && (
+                <RecordingNotice session={session} audience="recruiter" />
               )}
 
               {/* Call Control Bar (strictly wired to real useVoiceSession actions) */}
@@ -1061,6 +1079,15 @@ export function CandidateDetailStage({
                 )}
               </div>
 
+              {playableId && (
+                <CallRecordingPlayer
+                  key={playableId}
+                  recordingId={playableId}
+                  recording={recording}
+                  onDeleted={() => onRecordingDeleted?.()}
+                />
+              )}
+
               {displayTranscript.length === 0 ? (
                 <p className="text-sm text-ink-muted text-center py-6">
                   Transcript will appear here live as Asha and {firstName}{" "}
@@ -1089,6 +1116,9 @@ export function CandidateDetailStage({
                     const isAsha = turn.role === "interviewer";
                     const showStage2Divider =
                       firstStage2Index !== -1 && idx === firstStage2Index;
+                    const clipIndex = recording.indexOfTurn(turn);
+                    const isPlayingThis =
+                      clipIndex !== -1 && clipIndex === recording.playingIndex;
 
                     return (
                       <div
@@ -1117,20 +1147,30 @@ export function CandidateDetailStage({
                           }`}
                         >
                           <span
-                            className={`text-xs mb-1 px-1 ${
+                            className={`inline-flex items-center gap-1 text-xs mb-1 px-1 ${
                               isAsha
                                 ? "font-semibold text-brand-text"
                                 : "font-semibold text-success-text"
                             }`}
                           >
                             {isAsha ? "Asha" : candidate.name}
+                            {clipIndex !== -1 && (
+                              <button
+                                type="button"
+                                onClick={() => recording.playFrom(clipIndex)}
+                                aria-label={`Play from here: ${isAsha ? "Asha" : candidate.name}, ${turn.text.slice(0, 40)}`}
+                                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-ink-secondary transition-colors hover:bg-subtle hover:text-ink cursor-pointer"
+                              >
+                                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                              </button>
+                            )}
                           </span>
                           <div
                             className={`max-w-[90%] rounded-2xl px-4 py-3 text-base text-ink tracking-normal leading-relaxed ${
                               isAsha
                                 ? "rounded-tl-sm bg-subtle"
                                 : "rounded-tr-sm bg-success-soft"
-                            }`}
+                            } ${isPlayingThis ? "ring-2 ring-inset ring-ink" : ""}`}
                           >
                             {turn.text}
                           </div>

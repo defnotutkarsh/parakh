@@ -1,3 +1,4 @@
+import { transcribeWithHints } from "./hint-leak";
 import { computePrismScorePct, extractPrismScoreProbabilities } from "./policy";
 import { defaultTtsCache, isSpeakableText } from "./ratelimit";
 import {
@@ -17,7 +18,8 @@ import {
 const SARVAM_BASE = "https://api.sarvam.ai";
 
 // Worst-case voice-turn chain: stt (9s) + prism (5s) + chat (11s) + tts (8s) = 33s
-// Even with one 5xx retry (+~4s), stays <= 38s, safely under Vercel's 60s maxDuration.
+// Even with one 5xx retry (+~4s) and a transcript re-check (+5s), stays <= 43s, safely
+// under Vercel's 60s maxDuration.
 const DEFAULT_TIMEOUTS_MS = {
   chat: 11_000,
   prism: 5_000,
@@ -28,6 +30,9 @@ const DEFAULT_TIMEOUTS_MS = {
   docAiStatus: 5_000,
   docAiResults: 8_000,
 } as const;
+
+/** Second transcription, only when hint words leaked into the first (see hint-leak.ts). */
+const STT_RECHECK_TIMEOUT_MS = 5_000;
 
 const DOC_AI_POLL_SCHEDULE_MS = [350, 450, 600, 750, 900, 1000] as const;
 const DOC_AI_MAX_ELAPSED_MS = 32_000;
@@ -566,46 +571,48 @@ export async function sarvamStt(params: {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
   const preset = LANGUAGE_PRESETS[params.language ?? "hinglish"] ?? LANGUAGE_PRESETS.hinglish;
-  const form = new FormData();
-  form.append("file", params.audioBlob, params.fileName ?? "turn.webm");
-  form.append("model", "saaras:v4");
-  form.append("mode", preset.sttMode);
-  form.append("language_code", preset.ttsLanguageCode);
+  const firstTimeoutMs = params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.stt;
 
-  if (Array.isArray(params.keyterms) && params.keyterms.length > 0) {
-    const cleanedKeyterms = Array.from(
-      new Set(
-        params.keyterms
-          .flatMap((t) => String(t ?? "").split(/[,;]+/))
-          .map((t) => t.replace(/\s+/g, " ").trim().slice(0, 64).trim())
-          .filter((t) => t.length > 0),
-      ),
-    ).slice(0, 50);
-    if (cleanedKeyterms.length > 0) {
-      form.append("keyterms", JSON.stringify(cleanedKeyterms));
+  const hints = Array.from(
+    new Set(
+      (params.keyterms ?? [])
+        .flatMap((t) => String(t ?? "").split(/[,;]+/))
+        .map((t) => t.replace(/\s+/g, " ").trim().slice(0, 64).trim())
+        .filter((t) => t.length > 0),
+    ),
+  ).slice(0, 50);
+
+  const data = await transcribeWithHints(hints, async (keyterms) => {
+    const isRecheck = keyterms.length === 0 && hints.length > 0;
+    const form = new FormData();
+    form.append("file", params.audioBlob, params.fileName ?? "turn.webm");
+    form.append("model", "saaras:v4");
+    form.append("mode", preset.sttMode);
+    form.append("language_code", preset.ttsLanguageCode);
+    if (keyterms.length > 0) {
+      form.append("keyterms", JSON.stringify(keyterms));
     }
-  }
 
-  const raw = await sarvamFetchJson({
-    url: `${SARVAM_BASE}/speech-to-text`,
-    init: {
-      method: "POST",
-      headers: { "api-subscription-key": key },
-      body: form,
-    },
-    timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.stt,
-    label: "Saaras v4",
-    isByok,
-  });
+    const raw = await sarvamFetchJson({
+      url: `${SARVAM_BASE}/speech-to-text`,
+      init: {
+        method: "POST",
+        headers: { "api-subscription-key": key },
+        body: form,
+      },
+      timeoutMs: isRecheck ? STT_RECHECK_TIMEOUT_MS : firstTimeoutMs,
+      label: "Saaras v4",
+      isByok,
+    });
 
-  const parsed = raw as { transcript?: unknown; language_code?: unknown };
-  return {
-    data: {
+    const parsed = raw as { transcript?: unknown; language_code?: unknown };
+    return {
       transcript: String(parsed?.transcript ?? "").trim(),
       languageCode: String(parsed?.language_code ?? "unknown"),
-    },
-    latencyMs: Math.round(performance.now() - t0),
-  };
+    };
+  });
+
+  return { data, latencyMs: Math.round(performance.now() - t0) };
 }
 
 interface DocAiBlock {

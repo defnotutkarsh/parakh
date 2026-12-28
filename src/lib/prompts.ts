@@ -241,6 +241,22 @@ function pickGreetingName(
   return chosen ? ` ${chosen}` : "";
 }
 
+/** Said just before the opening question, so "yes" is also a yes to being recorded. */
+const RECORDING_NOTICE: Record<LanguageMode, string> = {
+  hinglish: "यह call record हो रही है।",
+  "hi-IN": "यह call record हो रही है।",
+  "en-IN": "This call is being recorded.",
+  "ta-IN": "இந்த call record ஆகுது.",
+  "kn-IN": "ಈ call record ಆಗ್ತಿದೆ.",
+  "te-IN": "ఈ call record అవుతోంది.",
+  "bn-IN": "এই call টা record হচ্ছে।",
+  "mr-IN": "हा call record होतोय.",
+  "gu-IN": "આ call record થઈ રહ્યો છે.",
+  "ml-IN": "ഈ call record ചെയ്യുന്നുണ്ട്.",
+  "pa-IN": "ਇਹ call record ਹੋ ਰਹੀ ਹੈ।",
+  "od-IN": "ଏହି call record ହେଉଛି।",
+};
+
 /**
  * Deterministic human phone opening line for `mode: "start"`.
  * Opens like a real caller from the hiring team — zero AI self-announce,
@@ -252,37 +268,40 @@ export function buildOpeningLine(params: {
   roleTitle: string;
   language: LanguageMode;
   honorific?: Honorific;
+  /** Adds a sentence telling the applicant that the call is recorded. */
+  recorded?: boolean;
 }): string {
   const role = cleanInline(params.roleTitle, 60) || "this";
   const latinFirst = firstNameOnly(params.candidateName);
   const spokenFirst = cleanInline(params.spokenName ?? "", 40);
   const greetName = pickGreetingName(params.language, latinFirst, spokenFirst);
+  const notice = params.recorded ? ` ${RECORDING_NOTICE[params.language]}` : "";
 
   switch (params.language) {
     case "hinglish":
-      return `हैलो${greetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था... अभी दो minute बात हो सकती है?`;
+      return `हैलो${greetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था...${notice} अभी दो minute बात हो सकती है?`;
     case "hi-IN":
-      return `नमस्ते${greetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था... अभी दो minute बात हो सकती है?`;
+      return `नमस्ते${greetName}! मैं आशा बोल रही हूँ, hiring team से। आपने ${role} role के लिए apply किया था...${notice} अभी दो minute बात हो सकती है?`;
     case "en-IN":
-      return `Hello${greetName}! I am Asha, calling from the hiring team. You applied for the ${role} role... Is now a good time for a quick chat?`;
+      return `Hello${greetName}! I am Asha, calling from the hiring team. You applied for the ${role} role...${notice} Is now a good time for a quick chat?`;
     case "ta-IN":
-      return `Hello${greetName}! நான் Asha பேசுறேன், hiring team-ல இருந்து. நீங்க ${role} role-க்கு apply பண்ணிருந்தீங்க... இப்போ ரெண்டு minute பேசலாமா?`;
+      return `Hello${greetName}! நான் Asha பேசுறேன், hiring team-ல இருந்து. நீங்க ${role} role-க்கு apply பண்ணிருந்தீங்க...${notice} இப்போ ரெண்டு minute பேசலாமா?`;
     case "kn-IN":
-      return `Hello${greetName}! ನಾನು Asha ಮಾತಾಡ್ತಿದ್ದೀನಿ, hiring team ಇಂದ. ನೀವು ${role} role ಗೆ apply ಮಾಡಿದ್ರಿ... ಈಗ ಎರಡು minute ಮಾತಾಡೋಕೆ ಆಗುತ್ತಾ?`;
+      return `Hello${greetName}! ನಾನು Asha ಮಾತಾಡ್ತಿದ್ದೀನಿ, hiring team ಇಂದ. ನೀವು ${role} role ಗೆ apply ಮಾಡಿದ್ರಿ...${notice} ಈಗ ಎರಡು minute ಮಾತಾಡೋಕೆ ಆಗುತ್ತಾ?`;
     case "te-IN":
-      return `Hello${greetName}! నేను Asha మాట్లాడుతున్నాను, hiring team నుండి. మీరు ${role} role కి apply చేశారు... ఇప్పుడు రెండు minute మాట్లాడవచ్చా?`;
+      return `Hello${greetName}! నేను Asha మాట్లాడుతున్నాను, hiring team నుండి. మీరు ${role} role కి apply చేశారు...${notice} ఇప్పుడు రెండు minute మాట్లాడవచ్చా?`;
     case "bn-IN":
-      return `হ্যালো${greetName}! আমি আশা বলছি, hiring team থেকে। আপনি ${role} role এর জন্য apply করেছিলেন... এখন দু'minute কথা বলা যাবে?`;
+      return `হ্যালো${greetName}! আমি আশা বলছি, hiring team থেকে। আপনি ${role} role এর জন্য apply করেছিলেন...${notice} এখন দু'minute কথা বলা যাবে?`;
     case "mr-IN":
-      return `हॅलो${greetName}! मी आशा बोलतेय, hiring team मधून. तुम्ही ${role} role साठी apply केलं होतं... आत्ता दोन minute बोलता येईल का?`;
+      return `हॅलो${greetName}! मी आशा बोलतेय, hiring team मधून. तुम्ही ${role} role साठी apply केलं होतं...${notice} आत्ता दोन minute बोलता येईल का?`;
     case "gu-IN":
-      return `હેલો${greetName}! હું આશા બોલું છું, hiring team માંથી. તમે ${role} role માટે apply કર્યું હતું... અત્યારે બે minute વાત થઈ શકે?`;
+      return `હેલો${greetName}! હું આશા બોલું છું, hiring team માંથી. તમે ${role} role માટે apply કર્યું હતું...${notice} અત્યારે બે minute વાત થઈ શકે?`;
     case "ml-IN":
-      return `Hello${greetName}! ഞാൻ Asha ആണ്, hiring team-ൽ നിന്ന് വിളിക്കുന്നത്. നിങ്ങൾ ${role} role-ലേക്ക് apply ചെയ്തിരുന്നു... ഇപ്പോൾ രണ്ട് minute സംസാരിക്കാമോ?`;
+      return `Hello${greetName}! ഞാൻ Asha ആണ്, hiring team-ൽ നിന്ന് വിളിക്കുന്നത്. നിങ്ങൾ ${role} role-ലേക്ക് apply ചെയ്തിരുന്നു...${notice} ഇപ്പോൾ രണ്ട് minute സംസാരിക്കാമോ?`;
     case "pa-IN":
-      return `ਹੈਲੋ${greetName}! ਮੈਂ ਆਸ਼ਾ ਬੋਲ ਰਹੀ ਹਾਂ, hiring team ਤੋਂ। ਤੁਸੀਂ ${role} role ਲਈ apply ਕੀਤਾ ਸੀ... ਹੁਣੇ ਦੋ minute ਗੱਲ ਹੋ ਸਕਦੀ ਹੈ?`;
+      return `ਹੈਲੋ${greetName}! ਮੈਂ ਆਸ਼ਾ ਬੋਲ ਰਹੀ ਹਾਂ, hiring team ਤੋਂ। ਤੁਸੀਂ ${role} role ਲਈ apply ਕੀਤਾ ਸੀ...${notice} ਹੁਣੇ ਦੋ minute ਗੱਲ ਹੋ ਸਕਦੀ ਹੈ?`;
     case "od-IN":
-      return `Hello${greetName}! ମୁଁ Asha କହୁଛି, hiring team ରୁ। ଆପଣ ${role} role ପାଇଁ apply କରିଥିଲେ... ଏବେ ଦୁଇ minute କଥା ହୋଇପାରିବ କି?`;
+      return `Hello${greetName}! ମୁଁ Asha କହୁଛି, hiring team ରୁ। ଆପଣ ${role} role ପାଇଁ apply କରିଥିଲେ...${notice} ଏବେ ଦୁଇ minute କଥା ହୋଇପାରିବ କି?`;
   }
 }
 

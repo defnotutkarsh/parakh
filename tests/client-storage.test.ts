@@ -32,6 +32,7 @@ type CampaignsModule = typeof import("../src/lib/client/campaigns");
 const {
   adoptLegacyTranscripts,
   deleteCandidateTranscript,
+  forgetRecording,
   getClientTranscriptCacheSnapshot,
   markTranscriptScored,
   saveCandidateTranscript,
@@ -95,6 +96,17 @@ describe("saved call transcripts", () => {
     deleteCandidateTranscript("job-a", "cand-abc");
     markTranscriptScored("job-a", "cand-abc");
     assert.equal(entryFor("job-a"), undefined);
+  });
+
+  it("remembers where the audio is, and keeps the transcript when the audio is deleted", () => {
+    const recordingId = "2026-12-30_0135_3f2b8c1e-5a4d-4e6f-8a7b-9c0d1e2f3a4b";
+    saveCandidateTranscript({ campaignId: "job-a", candidateId: "cand-abc", transcript: said("A"), stageReached: 1, recordingId });
+    markTranscriptScored("job-a", "cand-abc");
+    assert.equal(entryFor("job-a").recordingId, recordingId);
+
+    forgetRecording("job-a", "cand-abc");
+    assert.equal(entryFor("job-a").recordingId, undefined);
+    assert.equal(entryFor("job-a").transcript[0].text, "A");
   });
 
   it("drops scored calls before unscored ones when the cache is full", () => {

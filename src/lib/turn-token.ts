@@ -12,6 +12,8 @@ export interface CallTicket {
   /** Candidate turns the server has answered so far. */
   turnCount: number;
   expiresAt: number;
+  /** Set when this call is recorded. Signed, so a browser cannot switch it on or off. */
+  recordingId?: string;
 }
 
 export function startCallTicket(nowMs: number = Date.now()): CallTicket {

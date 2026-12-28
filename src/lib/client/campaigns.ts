@@ -447,7 +447,13 @@ export function mergeUploadedCandidate(
   }
   return {
     candidates: candidates.map((c) =>
-      c === existing ? { ...incoming, id: existing.id } : c,
+      c === existing
+        ? {
+            ...incoming,
+            id: existing.id,
+            ...(existing.phoneCallAt ? { phoneCallAt: existing.phoneCallAt } : {}),
+          }
+        : c,
     ),
     candidateId: existing.id,
     keptExisting: false,

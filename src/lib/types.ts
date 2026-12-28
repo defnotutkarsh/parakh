@@ -342,6 +342,8 @@ export interface CandidateRecord {
   resumeText?: string;
   cached?: boolean;
   isSample?: boolean;
+  /** When this person was last really phoned. */
+  phoneCallAt?: string;
   parseLatencyMs?: LatencyBreakdown;
 }
 
@@ -353,6 +355,7 @@ export type ApiErrorCode =
   | "UNSUPPORTED_MEDIA_TYPE"
   | "INVALID_BYOK_KEY"
   | "MISSING_API_KEY"
+  | "NOT_SET_UP"
   | "RATE_LIMITED"
   | "TURN_LIMIT_REACHED"
   | "CALL_EXPIRED"
@@ -382,6 +385,8 @@ export interface HealthResponse {
   status: "ok";
   sarvamKeyConfigured: boolean;
   byokProvided: boolean;
+  /** Storage for call recordings is set up on this server. */
+  recordingEnabled: boolean;
   limits: {
     maxUploadBytes: number;
     demoMaxTurns: number;
@@ -464,6 +469,8 @@ export interface VoiceTurnSessionState {
   transcript: TranscriptTurn[];
   /** Signed by the server; send back the one from the latest response. */
   callToken?: string;
+  /** Only read when a call starts. After that the signed callToken decides. */
+  recordCall?: boolean;
 }
 
 export interface VoiceTurnStartRequest {
@@ -497,6 +504,14 @@ export interface VoiceTurnResponse {
   latency: LatencyBreakdown;
   byokUsed: boolean;
   callToken?: string;
+  /** Sent when a recorded call starts. Whoever holds it can play the call back. */
+  recordingId?: string;
+}
+
+// --- POST & DELETE /api/recordings ---
+
+export interface RecordingResponse {
+  clips: Array<Pick<TranscriptTurn, "role" | "turnNumber"> & { url: string }>;
 }
 
 // --- POST /api/scorecard ---

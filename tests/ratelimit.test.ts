@@ -26,6 +26,7 @@ describe("SlidingWindowRateLimiter", () => {
       scorecard: { maxRequests: 2, windowMs: 10_000 },
       translate: { maxRequests: 2, windowMs: 10_000 },
       "telephony-dial": { maxRequests: 2, windowMs: 10_000 },
+      recordings: { maxRequests: 30, windowMs: 60_000 },
       "voice-call": { maxRequests: 2, windowMs: 10_000 },
     });
 
@@ -57,6 +58,7 @@ describe("SlidingWindowRateLimiter", () => {
       scorecard: { maxRequests: 1, windowMs: 60_000 },
       translate: { maxRequests: 1, windowMs: 60_000 },
       "telephony-dial": { maxRequests: 1, windowMs: 60_000 },
+      recordings: { maxRequests: 30, windowMs: 60_000 },
       "voice-call": { maxRequests: 1, windowMs: 60_000 },
     });
 

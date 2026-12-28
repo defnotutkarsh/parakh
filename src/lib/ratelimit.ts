@@ -19,6 +19,7 @@ export type RateLimitBucket =
   | "scorecard"
   | "translate"
   | "telephony-dial"
+  | "recordings"
   | "voice-call";
 
 export interface BucketRule {
@@ -32,7 +33,9 @@ export const DEFAULT_BUCKET_RULES: Record<RateLimitBucket, BucketRule> = {
   "compile-jd": { maxRequests: 12, windowMs: 60_000 }, // 12 uncached JD compiles/min
   scorecard: { maxRequests: 12, windowMs: 60_000 }, // 12 scorecards/min
   translate: { maxRequests: 20, windowMs: 60_000 }, // 20 uncached translations/min
-  "telephony-dial": { maxRequests: 10, windowMs: 60_000 }, // 10 dial/dry-run calls/min per IP
+  // One a second, the pace of a "call everyone" run (and Twilio's default call rate)
+  "telephony-dial": { maxRequests: 60, windowMs: 60_000 },
+  recordings: { maxRequests: 30, windowMs: 60_000 }, // 30 playback/delete requests/min per IP
   // Per call, not per IP: 8 turns plus room for retries, over a call token's lifetime
   "voice-call": { maxRequests: 24, windowMs: 60 * 60_000 },
 };

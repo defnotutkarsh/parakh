@@ -1,13 +1,21 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Check, HelpCircle, Mic, SlidersHorizontal } from "lucide-react";
+import {
+  ArrowRight,
+  Check,
+  HelpCircle,
+  Mic,
+  PhoneCall,
+  SlidersHorizontal,
+} from "lucide-react";
 import { AshaIntroPanel } from "@/components/AshaIntroPanel";
 import type { LanguageMode } from "@/lib/types";
 
 export interface FrontDoorProps {
   onTryLiveCall: () => void;
   onOpenRecruiter: () => void;
+  onCallEveryone: () => void;
   onOpenInspector: () => void;
   byokActive: boolean;
 }
@@ -43,6 +51,7 @@ const RESUME_FACTS = [
 export function FrontDoor({
   onTryLiveCall,
   onOpenRecruiter,
+  onCallEveryone,
   onOpenInspector,
   byokActive,
 }: FrontDoorProps) {
@@ -147,6 +156,40 @@ export function FrontDoor({
             onLanguageChange={setPreviewLanguage}
             className="min-w-0"
           />
+        </section>
+
+        {/* The whole list at once */}
+        <section
+          aria-labelledby="call-everyone-heading"
+          className="grid items-center gap-x-14 gap-y-7 border-t border-line py-12 lg:grid-cols-[1.35fr_1fr] lg:py-16"
+        >
+          <div className="space-y-4">
+            <h2
+              id="call-everyone-heading"
+              className="font-display text-3xl font-bold leading-[1.12] tracking-[-0.03em] text-ink text-balance sm:text-[44px]"
+            >
+              Call every applicant in one go
+            </h2>
+            <p className="max-w-xl text-lg leading-relaxed text-ink-secondary">
+              Add the resumes and press call once. Parakh dials everyone who
+              still needs a call, a new one every second or two, from your own
+              Plivo or Twilio number.
+            </p>
+          </div>
+          <div className="space-y-3 lg:justify-self-end">
+            <button
+              type="button"
+              onClick={onCallEveryone}
+              className="inline-flex min-h-12 items-center justify-center gap-2.5 rounded-lg bg-action px-6 text-base font-semibold text-white transition-colors hover:bg-action-hover cursor-pointer"
+            >
+              <PhoneCall className="h-5 w-5 shrink-0" aria-hidden="true" />
+              Open the call list
+            </button>
+            <p className="max-w-xs text-sm leading-relaxed text-ink-muted">
+              Try it with a test run first. No phone rings. Real calls need your
+              phone account and an audio bridge.
+            </p>
+          </div>
         </section>
 
         {/* One applicant's journey: resume, call, shortlist */}

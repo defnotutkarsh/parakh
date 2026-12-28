@@ -29,7 +29,9 @@ import {
   scorecardApi,
   type TelephonyByokConfig,
 } from "@/lib/client/api";
+import { countHandled, useCallBatch } from "@/hooks/useCallBatch";
 import { useVoiceSession } from "@/hooks/useVoiceSession";
+import { buildCallList } from "@/lib/client/call-batch";
 import {
   computeCampaignKpis,
   createEmptyCampaign,
@@ -49,6 +51,7 @@ import {
 import {
   deleteCampaignTranscripts,
   deleteCandidateTranscript,
+  forgetRecording,
   getClientTranscriptCacheSnapshot,
   getServerTranscriptCacheSnapshot,
   markTranscriptScored,
@@ -57,6 +60,7 @@ import {
   transcriptKey,
 } from "@/lib/client/transcript-cache";
 import { computeResumeCacheKey } from "@/lib/client/hash";
+import { CallEveryoneStage } from "@/components/CallEveryoneStage";
 import { FrontDoor } from "@/components/FrontDoor";
 import { CandidateCallRoom } from "@/components/CandidateCallRoom";
 import { JobBar } from "@/components/JobBar";
@@ -238,6 +242,10 @@ export default function ParakhAppPage() {
     EMPTY_TELEPHONY_CONFIG,
   );
   const [inspectorOpen, setInspectorOpen] = useState(false);
+  const [inspectorAtPhoneLine, setInspectorAtPhoneLine] = useState(false);
+  // The job whose call list is open. Moving to another job closes it.
+  const [callListJobId, setCallListJobId] = useState<string | null>(null);
+  const callBatch = useCallBatch();
   const [roleBriefOpen, setRoleBriefOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<DetailStageTab>("overview");
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
@@ -319,6 +327,26 @@ export default function ParakhAppPage() {
     [activeCampaign.candidates],
   );
 
+  const callList = useMemo(
+    () =>
+      buildCallList(activeCampaign.candidates, (candidateId) =>
+        Boolean(
+          transcriptCache[transcriptKey(activeCampaign.id, candidateId)]
+            ?.awaitingScore,
+        ),
+      ),
+    [activeCampaign.candidates, activeCampaign.id, transcriptCache],
+  );
+  const toCallCount = callList.filter((row) => !row.blocked && !row.leftOut).length;
+  const jobCallRun =
+    callBatch.run?.campaignId === activeCampaign.id ? callBatch.run : null;
+  const callProgress = jobCallRun?.running
+    ? {
+        handled: countHandled(jobCallRun),
+        total: Object.keys(jobCallRun.rows).length,
+      }
+    : null;
+
   const nextUnscreenedCandidate = useMemo(() => {
     const list = activeCampaign.candidates;
     if (list.length <= 1 || !selectedCandidate) return null;
@@ -361,10 +389,12 @@ export default function ParakhAppPage() {
       candidateId,
       transcript,
       stageReached,
+      recordingId,
     }: {
       candidateId: string;
       transcript: TranscriptTurn[];
       stageReached: InterviewStage;
+      recordingId?: string;
     }) => {
       const compiledJd = activeCampaign.compiledJd;
       const targetCandidate = activeCampaign.candidates.find(
@@ -383,6 +413,7 @@ export default function ParakhAppPage() {
         candidateId,
         transcript,
         stageReached,
+        recordingId,
       });
       setScoringScopeKeys((prev) => [...prev, scopeKey]);
       setScorecardError(null);
@@ -526,6 +557,23 @@ export default function ParakhAppPage() {
     setDirectCandidateOverride(false);
     setMobileDetailOpen(false);
     setSurfaceOverride("recruiter");
+  };
+
+  const handleOpenCallList = () => {
+    setCallListJobId(activeCampaign.id);
+    setMobileDetailOpen(true);
+    window.scrollTo(0, 0);
+  };
+
+  const handleCallEveryoneFromHome = () => {
+    const hasList =
+      activeCampaign.compiledJd && activeCampaign.candidates.length > 0;
+    if (!hasList) activateCloudBreezeWithVikram();
+    setCallListJobId(hasList ? activeCampaign.id : SAMPLE_CAMPAIGN_ID);
+    setDirectCandidateOverride(false);
+    setMobileDetailOpen(true);
+    setSurfaceOverride("recruiter");
+    window.scrollTo(0, 0);
   };
 
   const handleReturnHome = () => {
@@ -842,6 +890,7 @@ export default function ParakhAppPage() {
 
   const handleSelectCandidate = (candidateId: string) => {
     resetTransientCandidateState();
+    setCallListJobId(null);
     setDetailTab("overview");
     setMobileDetailOpen(true);
     mutateActiveCampaign((camp) => ({
@@ -915,6 +964,7 @@ export default function ParakhAppPage() {
       candidateId: savedCall.candidateId,
       transcript: savedCall.transcript,
       stageReached: savedCall.stageReached,
+      recordingId: savedCall.recordingId,
     });
   };
 
@@ -942,6 +992,7 @@ export default function ParakhAppPage() {
         <FrontDoor
           onTryLiveCall={handleTryLiveCall}
           onOpenRecruiter={handleOpenRecruiterFromHome}
+          onCallEveryone={handleCallEveryoneFromHome}
           onOpenInspector={() => setInspectorOpen(true)}
           byokActive={byokActive}
         />
@@ -959,6 +1010,7 @@ export default function ParakhAppPage() {
           scorecard={selectedCandidate?.scorecard ?? null}
           candidateName={selectedCandidate?.name ?? null}
           candidatePhone={selectedCandidate?.phone ?? null}
+          candidateIsSample={selectedCandidate?.isSample}
           roleTitle={activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name}
           telephonyConfig={telephonyConfig}
           onChangeTelephonyConfig={setTelephonyConfig}
@@ -1000,12 +1052,18 @@ export default function ParakhAppPage() {
           onRemoveCandidate={handleRemoveCandidate}
           onUploadFiles={handleUploadFiles}
           onAddResumes={handleTriggerUploadFromStage}
+          toCallCount={toCallCount}
+          callProgress={callProgress}
+          onCallEveryone={handleOpenCallList}
           onOpenJobDescription={() => setRoleBriefOpen(true)}
           onDedupe={handleDedupeCandidates}
           onLoadSampleApplicants={handleLoadSampleIntoActive}
           onLanguageChange={handleLanguageChange}
           onOpenInspector={() => setInspectorOpen(true)}
-          onShowJob={() => setMobileDetailOpen(true)}
+          onShowJob={() => {
+            setCallListJobId(null);
+            setMobileDetailOpen(true);
+          }}
         />
       </div>
 
@@ -1024,9 +1082,37 @@ export default function ParakhAppPage() {
           onBackToMenu={() => setMobileDetailOpen(false)}
           onOpenJobDescription={() => setRoleBriefOpen(true)}
           onAddResumes={handleTriggerUploadFromStage}
+          toCallCount={toCallCount}
+          callProgress={callProgress}
+          onCallEveryone={handleOpenCallList}
         />
 
-        {activeCampaign.compiledJd ? (
+        {activeCampaign.compiledJd && callListJobId === activeCampaign.id ? (
+          <CallEveryoneStage
+            key={activeCampaign.id}
+            rows={callList}
+            run={jobCallRun}
+            isBusyElsewhere={Boolean(callBatch.run?.running) && !jobCallRun}
+            phoneLine={telephonyConfig}
+            onStart={(mode, candidates) => {
+              void callBatch.start({
+                campaignId: activeCampaign.id,
+                mode,
+                candidates,
+                roleTitle:
+                  activeCampaign.compiledJd?.roleTitle || activeCampaign.name,
+                phoneLine: telephonyConfig,
+              });
+            }}
+            onStop={callBatch.stop}
+            onConnectPhoneLine={() => {
+              setInspectorAtPhoneLine(true);
+              setInspectorOpen(true);
+            }}
+            onAddResumes={handleTriggerUploadFromStage}
+            onBack={() => setCallListJobId(null)}
+          />
+        ) : activeCampaign.compiledJd ? (
           <CandidateDetailStage
             candidate={selectedCandidate}
             compiledJd={activeCampaign.compiledJd}
@@ -1034,6 +1120,12 @@ export default function ParakhAppPage() {
             byokKey={byokKey}
             session={voiceSession}
             savedTranscript={savedCall?.transcript ?? null}
+            recordingId={savedCall?.recordingId ?? null}
+            onRecordingDeleted={() => {
+              if (savedCall && savedCall.campaignId) {
+                forgetRecording(savedCall.campaignId, savedCall.candidateId);
+              }
+            }}
             hasUnscoredCall={hasUnscoredCall}
             activeTab={detailTab}
             onTabChange={setDetailTab}
@@ -1115,7 +1207,11 @@ export default function ParakhAppPage() {
 
       <JudgeInspectorDrawer
         open={inspectorOpen}
-        onClose={() => setInspectorOpen(false)}
+        onClose={() => {
+          setInspectorOpen(false);
+          setInspectorAtPhoneLine(false);
+        }}
+        startAtPhoneLine={inspectorAtPhoneLine}
         byokKey={byokKey}
         onSaveByokKey={(key) => setByokKey(key.trim())}
         onClearByokKey={() => setByokKey("")}
@@ -1126,6 +1222,7 @@ export default function ParakhAppPage() {
         scorecard={selectedCandidate?.scorecard ?? null}
         candidateName={selectedCandidate?.name ?? null}
         candidatePhone={selectedCandidate?.phone ?? null}
+        candidateIsSample={selectedCandidate?.isSample}
         roleTitle={activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name}
         telephonyConfig={telephonyConfig}
         onChangeTelephonyConfig={setTelephonyConfig}

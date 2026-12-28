@@ -3,12 +3,21 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ParakhApiError,
+  isRecordingEnabledApi,
   voiceTurnAudioApi,
   voiceTurnStartApi,
   voiceTurnTextApi,
 } from "@/lib/client/api";
+import { loadSileroModel } from "@/lib/client/silero";
 import {
-  downsampleLinearMono,
+  createSpeechDetector,
+  isTalkingOver,
+  soundsLikeSpeech,
+  stillSpeaking,
+  type SpeechDetector,
+} from "@/lib/client/speech-detector";
+import {
+  createStreamingResampler,
   encodeMonoPcm16Wav,
   prepareAudioForStt,
   trimAndGatePcm16k,
@@ -60,6 +69,7 @@ export interface UseVoiceSessionOptions {
     candidateId: string;
     transcript: TranscriptTurn[];
     stageReached: InterviewStage;
+    recordingId?: string;
   }) => Promise<void>;
 }
 
@@ -87,6 +97,13 @@ export interface UseVoiceSessionReturn {
   micNotice: string | null;
   meterAnalyserRef: React.RefObject<AnalyserNode | null>;
   meterSourceKind: "idle" | "mic" | "speak";
+  /** The server can keep call audio. (`isRecording` only means the mic is capturing.) */
+  callAudioAvailable: boolean;
+  /** Whether the next call will be recorded, when the server can do it. */
+  keepCallAudio: boolean;
+  /** The current call is being recorded. */
+  isCallRecorded: boolean;
+  setKeepCallAudio: (keep: boolean) => void;
   setRecordingMode: (mode: RecordingMode) => void;
   startCall: () => Promise<void>;
   startRecording: () => Promise<void>;
@@ -106,7 +123,7 @@ const MIN_TAP_DURATION_MS = 400;
 const MIN_AUDIO_BLOB_BYTES = 200;
 const BARGE_FLASH_MS = 1800;
 
-// Bandpass EMA Auto-VAD parameters
+// Hands-free listening. The speech/no-speech rules are in lib/client/speech-detector.ts
 const VAD_TICK_MS = 60;
 const VAD_INITIAL_NOISE_FLOOR = 0.01;
 const VAD_NOISE_FLOOR_MIN = 0.004;
@@ -120,6 +137,7 @@ const VAD_NOISY_ROOM_THRESHOLD = 0.032;
 const VAD_NOISY_ROOM_CLEAR_THRESHOLD = 0.024;
 const VAD_NOISY_ROOM_TICKS = 42; // ~2.5s sustained elevated floor @ 60ms/tick
 const VAD_QUIET_ROOM_TICKS = 34; // ~2.0s sustained quiet floor to auto-clear
+const BACKGROUND_NOISE_NOTICE = "Background noise only — speak a bit closer";
 const NOISY_ROOM_NOTICE = "Noisy room detected — Tap to Speak works best";
 
 const PCM_WORKLET_PROCESSOR_NAME = "parakh-pcm-tap";
@@ -230,6 +248,10 @@ export function useVoiceSession(
   const [error, setError] = useState<VoiceSessionError | null>(null);
   const [micNotice, setMicNotice] = useState<string | null>(null);
   const [meterSourceKind, setMeterSourceKind] = useState<"idle" | "mic" | "speak">("idle");
+  // Stays false until the server says yes, so nobody is recorded without the notice
+  const [callAudioAvailable, setCallAudioAvailable] = useState(false);
+  const [keepCallAudio, setKeepCallAudio] = useState(true);
+  const [isCallRecorded, setIsCallRecorded] = useState(false);
 
   // Track candidate id in React state so switching candidates resets session state
   // synchronously without calling setState inside useEffect.
@@ -249,6 +271,7 @@ export function useVoiceSession(
     setTurnCount(0);
     setServerMaxTurns(null);
     setTranscript([]);
+    setIsCallRecorded(false);
     setLastPrismGate(null);
     setLastLatency(undefined);
     setSessionSpeaker(null);
@@ -272,6 +295,7 @@ export function useVoiceSession(
   const stage2TypeRef = useRef<Stage2Type | null>(null);
   const turnCountRef = useRef(0);
   const callTokenRef = useRef<string | undefined>(undefined);
+  const recordingIdRef = useRef<string | undefined>(undefined);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
   const isPlayingAudioRef = useRef(false);
   const scoringInFlightRef = useRef(false);
@@ -293,6 +317,7 @@ export function useVoiceSession(
 
   // Microphone, Bandpass VAD & Continuous 16 kHz PCM Ring Buffer refs
   const micStreamRef = useRef<MediaStream | null>(null);
+  const openingMicRef = useRef<Promise<MediaStream> | null>(null);
   const micSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const micAnalyserRef = useRef<AnalyserNode | null>(null);
   const vadHighpassRef = useRef<BiquadFilterNode | null>(null);
@@ -308,6 +333,9 @@ export function useVoiceSession(
   const pcmCapturingRef = useRef(false);
   const capturedPcmChunksRef = useRef<Float32Array[]>([]);
   const capturedPcmSamplesRef = useRef(0);
+  const speechDetectorRef = useRef<SpeechDetector | null>(null);
+  /** Where the current clip starts on the speech detector's clock. */
+  const captureStartRef = useRef(0);
   const captureGenRef = useRef(0);
 
   // MediaRecorder fallback refs (used ONLY when WebAudio AudioContext is unavailable)
@@ -424,10 +452,9 @@ export function useVoiceSession(
   }, []);
 
   const handleIncomingPcmFrame = useCallback(
-    (rawMono: Float32Array, sourceRate: number) => {
-      if (rawMono.length === 0) return;
-      const pcm16k = downsampleLinearMono(rawMono, sourceRate, TARGET_PCM_RATE);
+    (pcm16k: Float32Array) => {
       if (pcm16k.length === 0) return;
+      speechDetectorRef.current?.push(pcm16k);
 
       if (!pcmCapturingRef.current) {
         pushPreRoll(pcm16k);
@@ -560,6 +587,9 @@ export function useVoiceSession(
       }
     }
 
+    speechDetectorRef.current = null;
+    openingMicRef.current = null;
+
     const src = micSourceRef.current;
     micSourceRef.current = null;
     if (src) {
@@ -640,6 +670,11 @@ export function useVoiceSession(
         vadAnalyserRef.current = vadAnalyser;
 
         // 3. Continuous 16 kHz PCM capture tap (AudioWorklet -> ScriptProcessor fallback)
+        const resampler = createStreamingResampler(ctx.sampleRate, TARGET_PCM_RATE);
+        speechDetectorRef.current = createSpeechDetector(loadSileroModel, (reason) => {
+          console.warn("Speech model unavailable, listening by loudness instead.", reason);
+        });
+
         const silentGain = ctx.createGain();
         silentGain.gain.value = 0;
         silentGain.connect(ctx.destination);
@@ -684,7 +719,7 @@ export function useVoiceSession(
             );
             workletNode.port.onmessage = (event: MessageEvent<Float32Array>) => {
               if (event.data instanceof Float32Array) {
-                handleIncomingPcmFrame(event.data, ctx.sampleRate);
+                handleIncomingPcmFrame(resampler.process(event.data));
               }
             };
             src.connect(workletNode);
@@ -707,7 +742,7 @@ export function useVoiceSession(
           const scriptNode = ctx.createScriptProcessor(2048, 1, 1);
           scriptNode.onaudioprocess = (event: AudioProcessingEvent) => {
             const channel0 = event.inputBuffer.getChannelData(0);
-            handleIncomingPcmFrame(channel0, ctx.sampleRate);
+            handleIncomingPcmFrame(resampler.process(channel0));
           };
           src.connect(scriptNode);
           scriptNode.connect(silentGain);
@@ -721,7 +756,7 @@ export function useVoiceSession(
     [ensureAudioContext, handleIncomingPcmFrame],
   );
 
-  const ensureMicStream = useCallback(async (): Promise<MediaStream> => {
+  const openMicStream = useCallback(async (isStillWanted: () => boolean): Promise<MediaStream> => {
     const existing = micStreamRef.current;
     if (
       existing &&
@@ -755,11 +790,33 @@ export function useVoiceSession(
         autoGainControl: true,
       },
     });
+    if (!isStillWanted()) {
+      for (const track of stream.getTracks()) track.stop();
+      throw new Error("The call ended before the microphone opened.");
+    }
     micStreamRef.current = stream;
 
     await attachMicDspGraph(stream);
     return stream;
   }, [attachMicDspGraph, releaseMicStream]);
+
+  /**
+   * Starting a call and the hands-free loop both ask for the microphone at the same
+   * moment. They must share one opening: two open microphones feed the same recording,
+   * which shuffles two copies of the audio together.
+   */
+  const ensureMicStream = useCallback((): Promise<MediaStream> => {
+    if (openingMicRef.current) return openingMicRef.current;
+    const opening: Promise<MediaStream> = openMicStream(
+      () => openingMicRef.current === opening,
+    );
+    openingMicRef.current = opening;
+    const finish = () => {
+      if (openingMicRef.current === opening) openingMicRef.current = null;
+    };
+    opening.then(finish, finish);
+    return opening;
+  }, [openMicStream]);
 
   const playBulbulAudio = useCallback(
     async (
@@ -871,6 +928,7 @@ export function useVoiceSession(
           candidateId: cand.id,
           transcript: finalTranscript,
           stageReached,
+          recordingId: recordingIdRef.current,
         });
       } catch (err) {
         if (sessionGenRef.current === gen) {
@@ -975,6 +1033,7 @@ export function useVoiceSession(
               candidateId: cand.id,
               transcript: nextTranscript,
               stageReached: res.stage,
+              recordingId: recordingIdRef.current,
             })
             .catch((err: unknown) => {
               preFiredError = err;
@@ -1099,6 +1158,15 @@ export function useVoiceSession(
     [buildSessionState, ensureAudioContext, handleVoiceTurnResponse, setCallStatusSynced],
   );
 
+  const sendClip = useCallback(
+    (pcm: Float32Array, gen: number) => {
+      const wavBuffer = encodeMonoPcm16Wav(pcm, TARGET_PCM_RATE);
+      const wavBlob = new Blob([wavBuffer], { type: "audio/wav" });
+      void submitPreparedAudioTurn(wavBlob, `turn-${Date.now()}.wav`, gen);
+    },
+    [submitPreparedAudioTurn],
+  );
+
   const finalizePcmCapture = useCallback(
     (cancel: boolean) => {
       clearRecInterval();
@@ -1130,6 +1198,20 @@ export function useVoiceSession(
         offset += chunk.length;
       }
 
+      const speech =
+        speechDetectorRef.current?.findSpeech(captureStartRef.current, totalSamples) ??
+        null;
+      if (speech === "none" && captureOriginRef.current === "vad") {
+        setMicNotice(BACKGROUND_NOISE_NOTICE);
+        setCallStatusSynced("listening");
+        return;
+      }
+      if (speech !== null && speech !== "none") {
+        sendClip(pcm.subarray(speech.start, speech.end), gen);
+        return;
+      }
+
+      // No model answer, or someone held the button on purpose: judge by loudness
       const minVoiceRms = Math.max(0.014, noiseFloorRef.current * 1.9);
       const gated = trimAndGatePcm16k(pcm, {
         sampleRate: TARGET_PCM_RATE,
@@ -1143,18 +1225,15 @@ export function useVoiceSession(
         setMicNotice(
           gated.reason === "too_short"
             ? "Clip too short (<0.4s) — speak naturally"
-            : "Background noise only — speak a bit closer",
+            : BACKGROUND_NOISE_NOTICE,
         );
         setCallStatusSynced("listening");
         return;
       }
 
-      const wavBuffer = encodeMonoPcm16Wav(gated.trimmed, TARGET_PCM_RATE);
-      const wavBlob = new Blob([wavBuffer], { type: "audio/wav" });
-      const fileName = `turn-${Date.now()}.wav`;
-      void submitPreparedAudioTurn(wavBlob, fileName, gen);
+      sendClip(gated.trimmed, gen);
     },
-    [clearRecInterval, resetPreRoll, setCallStatusSynced, submitPreparedAudioTurn],
+    [clearRecInterval, resetPreRoll, sendClip, setCallStatusSynced],
   );
 
   useEffect(() => {
@@ -1223,6 +1302,7 @@ export function useVoiceSession(
       stage2TypeRef.current = null;
       turnCountRef.current = 0;
       callTokenRef.current = undefined;
+      recordingIdRef.current = undefined;
       transcriptRef.current = [];
       startingRecRef.current = false;
       pendingStopRef.current = false;
@@ -1240,6 +1320,20 @@ export function useVoiceSession(
     },
     [clearBargeTimer, releaseMicStream, stopPlaybackInternal, stopRecorderInternal],
   );
+
+  useEffect(() => {
+    let cancelled = false;
+    isRecordingEnabledApi()
+      .then((enabled) => {
+        if (!cancelled) setCallAudioAvailable(enabled);
+      })
+      .catch(() => {
+        // Could not ask the server: calls still work, they are just not recorded
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // Imperative cleanup when candidate switches
   useEffect(() => {
@@ -1311,6 +1405,8 @@ export function useVoiceSession(
         resetPreRoll();
         capturedPcmChunksRef.current = preRoll.length > 0 ? [preRoll] : [];
         capturedPcmSamplesRef.current = preRoll.length;
+        captureStartRef.current =
+          (speechDetectorRef.current?.position() ?? 0) - preRoll.length;
         captureGenRef.current = gen;
         recStartedAtRef.current = performance.now();
         pcmCapturingRef.current = true;
@@ -1470,6 +1566,7 @@ export function useVoiceSession(
     stage2TypeRef.current = jd.stage2Type;
     setTurnCount(0);
     setTranscript([]);
+    setIsCallRecorded(false);
     setLastPrismGate(null);
     setLastLatency(undefined);
     setCallStatusSynced("starting");
@@ -1509,6 +1606,7 @@ export function useVoiceSession(
       stage2Type: jd.stage2Type,
       turnCount: 0,
       transcript: [],
+      recordCall: callAudioAvailable && keepCallAudio,
     };
 
     try {
@@ -1516,6 +1614,8 @@ export function useVoiceSession(
       if (sessionGenRef.current !== gen) return;
 
       callTokenRef.current = res.callToken;
+      recordingIdRef.current = res.recordingId;
+      setIsCallRecorded(Boolean(res.recordingId));
       setLastLatency(res.latency);
       optionsRef.current.onLatencyUpdate?.(res.latency);
 
@@ -1559,8 +1659,10 @@ export function useVoiceSession(
       setCallStatusSynced("idle");
     }
   }, [
+    callAudioAvailable,
     ensureAudioContext,
     ensureMicStream,
+    keepCallAudio,
     playBulbulAudio,
     setCallStatusSynced,
     teardownImperative,
@@ -1672,6 +1774,7 @@ export function useVoiceSession(
     setTurnCount(0);
     setServerMaxTurns(null);
     setTranscript([]);
+    setIsCallRecorded(false);
     setLastPrismGate(null);
     setLastLatency(undefined);
     setSessionSpeaker(null);
@@ -1695,7 +1798,7 @@ export function useVoiceSession(
     }
   }, []);
 
-  // Single stable Bandpass EMA Auto-VAD loop for the duration of an active call
+  // Single stable hands-free listening loop for the duration of an active call
   // (no teardown/re-init race across speaking <-> listening transitions)
   const vadLoopActive =
     recordingMode === "vad" &&
@@ -1755,6 +1858,11 @@ export function useVoiceSession(
         const now = performance.now();
         const status = callStatusRef.current;
         const recording = isRecordingRef.current;
+        const heard = {
+          rms,
+          noiseFloor: noiseFloorRef.current,
+          speechChance: speechDetectorRef.current?.speechChance() ?? null,
+        };
 
         if (recording) {
           listenSpeechTicks = 0;
@@ -1775,9 +1883,7 @@ export function useVoiceSession(
             vadLastSpeechMs = now;
           }
 
-          const floor = noiseFloorRef.current;
-          const continueThreshold = Math.max(0.015, floor * 1.75);
-          if (rms >= continueThreshold) {
+          if (stillSpeaking(heard)) {
             vadLastSpeechMs = now;
           }
 
@@ -1806,7 +1912,8 @@ export function useVoiceSession(
 
           // Smoothly adapt ambient noise floor EMA (clamped [0.004, 0.045])
           const prevFloor = noiseFloorRef.current;
-          const alpha = rms <= prevFloor * 1.5 ? 0.06 : 0.012;
+          const someoneTalking = (heard.speechChance ?? 0) >= 0.5;
+          const alpha = someoneTalking ? 0 : rms <= prevFloor * 1.5 ? 0.06 : 0.012;
           const adapted = prevFloor + alpha * (rms - prevFloor);
           const floor = Math.max(
             VAD_NOISE_FLOOR_MIN,
@@ -1841,8 +1948,7 @@ export function useVoiceSession(
             quietFloorTicks = 0;
           }
 
-          const onsetThreshold = Math.max(0.024, floor * 2.6);
-          if (rms > onsetThreshold) {
+          if (soundsLikeSpeech({ ...heard, noiseFloor: floor })) {
             listenSpeechTicks += 1;
             if (listenSpeechTicks >= VAD_LISTEN_CONSECUTIVE_TICKS) {
               listenSpeechTicks = 0;
@@ -1863,8 +1969,7 @@ export function useVoiceSession(
             return;
           }
 
-          const bargeThreshold = Math.max(0.075, noiseFloorRef.current * 4.2);
-          if (rms > bargeThreshold) {
+          if (isTalkingOver(heard)) {
             bargeSpeechTicks += 1;
             if (bargeSpeechTicks >= VAD_BARGE_CONSECUTIVE_TICKS) {
               bargeSpeechTicks = 0;
@@ -1940,6 +2045,10 @@ export function useVoiceSession(
     micNotice,
     meterAnalyserRef,
     meterSourceKind,
+    callAudioAvailable,
+    keepCallAudio,
+    isCallRecorded,
+    setKeepCallAudio,
     setRecordingMode,
     startCall,
     startRecording,

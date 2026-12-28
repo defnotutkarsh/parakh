@@ -10,8 +10,10 @@ import {
   type ApiErrorResponse,
   type CompileJdResponse,
   type CompiledJD,
+  type HealthResponse,
   type LanguageMode,
   type ParseResumeResponse,
+  type RecordingResponse,
   type ScorecardRequest,
   type ScorecardResponse,
   type TelephonyDialRequest,
@@ -250,6 +252,31 @@ export async function scorecardApi(
     throw await parseApiError(res);
   }
   return (await res.json()) as ScorecardResponse;
+}
+
+export async function isRecordingEnabledApi(): Promise<boolean> {
+  const res = await fetch("/api/health");
+  if (!res.ok) return false;
+  return ((await res.json()) as HealthResponse).recordingEnabled === true;
+}
+
+function recordingRequest(method: "POST" | "DELETE", recordingId: string) {
+  return fetch("/api/recordings", {
+    method,
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ recordingId }),
+  });
+}
+
+export async function loadRecordingApi(recordingId: string): Promise<RecordingResponse> {
+  const res = await recordingRequest("POST", recordingId);
+  if (!res.ok) throw await parseApiError(res);
+  return (await res.json()) as RecordingResponse;
+}
+
+export async function deleteRecordingApi(recordingId: string): Promise<void> {
+  const res = await recordingRequest("DELETE", recordingId);
+  if (!res.ok) throw await parseApiError(res);
 }
 
 const CLIENT_TRANSLATE_CACHE_LIMIT = 64;

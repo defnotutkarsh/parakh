@@ -61,34 +61,110 @@ export function encodeMonoPcm16Wav(
   return buffer;
 }
 
+export interface StreamingResampler {
+  /** Converts the next block. Blocks may be any size; output has no seams between them. */
+  process: (input: Float32Array) => Float32Array;
+  /** Returns the last samples still inside the filter. Call once, at the end of a clip. */
+  flush: () => Float32Array;
+}
+
+function greatestCommonDivisor(a: number, b: number): number {
+  return b === 0 ? a : greatestCommonDivisor(b, a % b);
+}
+
 /**
- * Downsamples mono PCM samples via linear interpolation (always returns a freshly
- * allocated Float32Array so live WebAudio callbacks cannot alias reused buffers).
+ * Converts a live mono stream to another sample rate (windowed-sinc filter).
+ *
+ * Two things matter for speech-to-text here. Sounds above half the new rate are filtered
+ * out first, otherwise they fold back into the speech range as false tones ("s" and "sh"
+ * suffer most). And the read position is kept between blocks, because the microphone
+ * delivers 128 samples at a time and restarting on each block adds hundreds of tiny
+ * glitches per second.
  */
-export function downsampleLinearMono(
+export function createStreamingResampler(
+  fromRate: number,
+  toRate = TARGET_SAMPLE_RATE,
+): StreamingResampler {
+  if (fromRate <= 0 || toRate <= 0 || fromRate === toRate) {
+    return {
+      process: (input) => new Float32Array(input),
+      flush: () => new Float32Array(0),
+    };
+  }
+
+  // Each output sample moves `step / phases` input samples forward (48 kHz -> 16 kHz: 3 / 1)
+  const divisor = greatestCommonDivisor(Math.round(fromRate), Math.round(toRate));
+  const step = Math.round(fromRate) / divisor;
+  const phases = Math.round(toRate) / divisor;
+
+  // Pass speech up to 90% of the usable range, fully blocked by 110%
+  const usableHz = Math.min(fromRate, toRate) / 2;
+  const cutoff = (0.9 * usableHz) / fromRate;
+  const reach = Math.ceil((2.75 * fromRate) / (0.2 * usableHz));
+  const taps = reach * 2;
+
+  const kernels = new Map<number, Float32Array>();
+  const kernelFor = (phase: number): Float32Array => {
+    const cached = kernels.get(phase);
+    if (cached) return cached;
+    const kernel = new Float32Array(taps);
+    let sum = 0;
+    for (let i = 0; i < taps; i += 1) {
+      const t = i - reach + 1 - phase / phases;
+      const sinc =
+        t === 0 ? 2 * cutoff : Math.sin(2 * Math.PI * cutoff * t) / (Math.PI * t);
+      const x = (Math.PI * t) / reach;
+      const blackman = 0.42 + 0.5 * Math.cos(x) + 0.08 * Math.cos(2 * x);
+      kernel[i] = sinc * blackman;
+      sum += kernel[i];
+    }
+    for (let i = 0; i < taps; i += 1) kernel[i] /= sum;
+    kernels.set(phase, kernel);
+    return kernel;
+  };
+
+  // Leading zeros let the first output sample line up with the first input sample
+  let pending = new Float32Array(reach - 1);
+  let readAt = 0;
+  let phase = 0;
+
+  const process = (input: Float32Array): Float32Array => {
+    const joined = new Float32Array(pending.length + input.length);
+    joined.set(pending, 0);
+    joined.set(input, pending.length);
+
+    const out: number[] = [];
+    while (readAt + taps <= joined.length) {
+      const kernel = kernelFor(phase);
+      let value = 0;
+      for (let i = 0; i < taps; i += 1) value += joined[readAt + i] * kernel[i];
+      out.push(value);
+      phase += step;
+      readAt += Math.floor(phase / phases);
+      phase %= phases;
+    }
+
+    const consumed = Math.min(readAt, joined.length);
+    pending = joined.slice(consumed);
+    readAt -= consumed;
+    return Float32Array.from(out);
+  };
+
+  return { process, flush: () => process(new Float32Array(reach)) };
+}
+
+function resampleMono(
   input: Float32Array,
   fromRate: number,
   toRate = TARGET_SAMPLE_RATE,
 ): Float32Array {
-  if (input.length === 0) {
-    return new Float32Array(0);
-  }
-  if (fromRate <= 0 || toRate <= 0 || fromRate === toRate) {
-    return new Float32Array(input);
-  }
-  const ratio = fromRate / toRate;
-  const outputLength = Math.max(1, Math.round(input.length / ratio));
-  const output = new Float32Array(outputLength);
-  const lastIdx = input.length - 1;
-  for (let i = 0; i < outputLength; i += 1) {
-    const srcPos = i * ratio;
-    const idx = Math.floor(srcPos);
-    const frac = srcPos - idx;
-    const s0 = input[idx < lastIdx ? idx : lastIdx];
-    const s1 = input[idx + 1 < lastIdx ? idx + 1 : lastIdx];
-    output[i] = s0 + (s1 - s0) * frac;
-  }
-  return output;
+  const resampler = createStreamingResampler(fromRate, toRate);
+  const body = resampler.process(input);
+  const tail = resampler.flush();
+  const out = new Float32Array(body.length + tail.length);
+  out.set(body, 0);
+  out.set(tail, body.length);
+  return out;
 }
 
 export interface TrimAndGateOptions {
@@ -239,11 +315,11 @@ async function resampleTo16kMono(audioBuffer: AudioBuffer): Promise<Float32Array
       const rendered = await offline.startRendering();
       return rendered.getChannelData(0);
     } catch {
-      // Fall back to deterministic linear resampling
+      // Fall back to our own resampler
     }
   }
 
-  return downsampleLinearMono(
+  return resampleMono(
     mixToMono(audioBuffer),
     audioBuffer.sampleRate,
     TARGET_SAMPLE_RATE,

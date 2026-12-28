@@ -16,6 +16,8 @@ export interface CachedTranscriptEntry {
   savedAt: number;
   /** True from the end of the call until its scorecard is ready. */
   awaitingScore?: boolean;
+  /** Where the audio is stored. Missing when the call was not recorded. */
+  recordingId?: string;
 }
 
 /** The same resume gets the same applicant id in every job, so the key needs both. */
@@ -181,6 +183,7 @@ export function saveCandidateTranscript(call: {
   candidateId: string;
   transcript: TranscriptTurn[];
   stageReached: InterviewStage;
+  recordingId?: string;
 }): void {
   const next: Record<string, CachedTranscriptEntry> = {
     ...getClientTranscriptCacheSnapshot(),
@@ -191,6 +194,7 @@ export function saveCandidateTranscript(call: {
       stageReached: call.stageReached,
       savedAt: Date.now(),
       awaitingScore: true,
+      ...(call.recordingId ? { recordingId: call.recordingId } : {}),
     },
   };
 
@@ -219,6 +223,16 @@ export function markTranscriptScored(
   const current = getClientTranscriptCacheSnapshot();
   if (!current[key]?.awaitingScore) return;
   commit({ ...current, [key]: { ...current[key], awaitingScore: false } });
+}
+
+/** For when the audio was deleted: the transcript stays. */
+export function forgetRecording(campaignId: string, candidateId: string): void {
+  const key = transcriptKey(campaignId, candidateId);
+  const current = getClientTranscriptCacheSnapshot();
+  if (!current[key]?.recordingId) return;
+  const entry = { ...current[key] };
+  delete entry.recordingId;
+  commit({ ...current, [key]: entry });
 }
 
 export function deleteCandidateTranscript(

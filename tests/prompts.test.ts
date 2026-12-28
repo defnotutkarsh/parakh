@@ -78,6 +78,18 @@ describe("prompts natural-voice invariants", () => {
       assert.equal(/\b(ai|bot|automated)\b/i.test(opener), false, `${lang} opener must not self-announce AI`);
       assert.ok(opener.endsWith("?"), `${lang} opener should end with question mark`);
 
+      // A recorded call says so out loud, in every language, before asking to go on
+      const recordedOpener = buildOpeningLine({
+        candidateName: "Aarav Sharma",
+        spokenName: "आरव",
+        roleTitle: "Inside Sales Associate",
+        language: lang,
+        recorded: true,
+      });
+      assert.equal(/record/i.test(opener), false, `${lang} must not claim to record`);
+      assert.match(recordedOpener, /record/i, `${lang} must say the call is recorded`);
+      assert.ok(recordedOpener.endsWith("?"), `${lang} recorded opener should end with question mark`);
+
       const stage1 = buildStage1SystemPrompt({
         compiledJd: SAMPLE_COMPILED_JD,
         candidateName: "Aarav Sharma",

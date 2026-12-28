@@ -19,6 +19,7 @@ import {
   LanguagePicker,
   getDisplayLanguageName,
 } from "@/components/LanguagePicker";
+import { RecordedBadge, RecordingNotice } from "@/components/RecordingNotice";
 
 export interface CandidateCallRoomProps {
   candidate: CandidateRecord | null;
@@ -334,6 +335,7 @@ export function CandidateCallRoom({
             )}
 
             <div className="space-y-3">
+              <RecordingNotice session={session} audience="applicant" />
               <button
                 type="button"
                 onClick={handleStartCall}
@@ -364,6 +366,7 @@ export function CandidateCallRoom({
                   : "Part 1 of 2: Quick questions"}
               </p>
               <p className="flex items-center gap-4 text-ink-secondary">
+                {session.isCallRecorded && <RecordedBadge />}
                 <span>{displayLanguage}</span>
                 <span
                   role="timer"

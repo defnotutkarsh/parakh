@@ -9,6 +9,7 @@ import {
   Download,
   FileText,
   Loader2,
+  PhoneCall,
   Plus,
   RotateCcw,
   SlidersHorizontal,
@@ -33,6 +34,7 @@ import type {
   LanguageMode,
 } from "@/lib/types";
 import { CoverageBars } from "@/components/CoverageBars";
+import { getCallEveryoneLabel } from "@/components/JobBar";
 import { LanguagePicker } from "@/components/LanguagePicker";
 
 export interface UploadProgressState {
@@ -66,6 +68,9 @@ export interface WorkspaceSidebarProps {
   onUploadFiles: (files: File[]) => void;
   /** Opens the file picker. */
   onAddResumes: () => void;
+  toCallCount: number;
+  callProgress: { handled: number; total: number } | null;
+  onCallEveryone: () => void;
   onOpenJobDescription: () => void;
   onDedupe: () => void;
   onLoadSampleApplicants: () => void;
@@ -97,6 +102,8 @@ function getStatusLine(candidate: CandidateRecord): string {
       ? `${label}, role fit ${Math.max(0, Math.min(100, Math.round(fit)))}/100`
       : label;
   }
+
+  if (candidate.phoneCallAt) return "Phone call placed";
 
   const openCount = candidate.flags.filter((f) => f.status !== "true").length;
   return openCount > 0
@@ -376,6 +383,9 @@ function ActiveJob({
   onSelectCandidate,
   onRemoveCandidate,
   onAddResumes,
+  toCallCount,
+  callProgress,
+  onCallEveryone,
   onOpenJobDescription,
   onDedupe,
   onLoadSampleApplicants,
@@ -412,8 +422,18 @@ function ActiveJob({
 
   return (
     <div className="space-y-1">
-      {/* On larger screens these two live in the bar above the applicant. */}
+      {/* On larger screens these live in the bar above the applicant. */}
       <div className="grid grid-cols-2 gap-2 px-1.5 pb-2 pt-1 lg:hidden">
+        {candidates.length > 0 && (
+          <button
+            type="button"
+            onClick={onCallEveryone}
+            className="col-span-2 inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-white px-2 text-sm font-semibold text-ink transition-colors hover:bg-subtle tabular-nums cursor-pointer"
+          >
+            <PhoneCall className="h-4 w-4 shrink-0" aria-hidden="true" />
+            {getCallEveryoneLabel(toCallCount, callProgress)}
+          </button>
+        )}
         <button
           type="button"
           onClick={onOpenJobDescription}
@@ -426,7 +446,11 @@ function ActiveJob({
           type="button"
           disabled={uploadProgress !== null}
           onClick={onAddResumes}
-          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-white px-2 text-sm font-semibold text-ink transition-colors hover:bg-subtle disabled:opacity-60 cursor-pointer"
+          className={`inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm transition-colors disabled:opacity-60 cursor-pointer ${
+            candidates.length > 0
+              ? "border border-side-line font-medium hover:bg-side-active"
+              : "bg-white font-semibold text-ink hover:bg-subtle"
+          }`}
         >
           <Upload className="h-4 w-4 shrink-0" aria-hidden="true" />
           Add resumes
