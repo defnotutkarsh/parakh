@@ -5,7 +5,11 @@
   "description": "Remotion launch & daily progress video studio for Parakh (Sarvam Year-End Hackathon)",
   "scripts": {
     "dev": "remotion studio src/index.ts",
-    "render:day1": "remotion render src/index.ts ParakhDay1Teaser out/parakh-day1-teaser.mp4 --codec=h264"
+    "render:day1": "remotion render src/index.ts ParakhDay1Teaser out/parakh-day1-teaser.mp4 --codec=h264",
+    "render:day3": "remotion render src/index.ts ParakhDay3Skit out/parakh-day3-skit-16x9.mp4 --codec=h264 --crf=18",
+    "render:day3:vertical": "remotion render src/index.ts ParakhDay3SkitVertical out/parakh-day3-skit-9x16.mp4 --codec=h264 --crf=18",
+    "render:film": "remotion render src/index.ts ParakhDay3Film out/parakh-day3-film-16x9.mp4 --codec=h264 --crf=18",
+    "render:film:vertical": "remotion render src/index.ts ParakhDay3FilmVertical out/parakh-day3-film-9x16.mp4 --codec=h264 --crf=18"
   },
   "dependencies": {
     "@remotion/cli": "^4.0.0",
