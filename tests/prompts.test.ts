@@ -174,19 +174,54 @@ describe("prompts natural-voice invariants", () => {
     assert.equal(matchSampleCandidateByFileName("unknown.pdf"), null);
   });
 
-  it("builds valid Prism stage-gate and scorecard question schemas", () => {
-    const gate = buildPrismStageGateQuestions(true);
-    assert.equal(gate.ready_for_stage2.type, "noul");
-    assert.equal(gate.stage_route.type, "choice");
-    assert.equal(gate.off_topic_guard.type, "noul");
-    assert.equal(gate.resume_contradiction.type, "noul");
-    assert.equal(gate.prompt_injection.type, "noul");
-    assert.equal(gate.answer_clarity.type, "score");
+  it("builds valid Prism stage-gate and scorecard question schemas with noul criteria and 6-10 word score anchors", () => {
+    const assertBehavioralAnchors = (criteria: string[], label: string) => {
+      assert.equal(criteria.length, 5, `${label} must have 5 score anchors`);
+      for (const anchor of criteria) {
+        const words = anchor.trim().split(/\s+/).filter(Boolean);
+        assert.ok(
+          words.length >= 6 && words.length <= 10,
+          `${label} anchor "${anchor}" must be 6-10 words (got ${words.length})`,
+        );
+        assert.equal(
+          /e\.g\./i.test(anchor),
+          false,
+          `${label} anchor must not contain 'e.g.'`,
+        );
+      }
+    };
+
+    for (const [stage2Enabled, stage] of [
+      [true, 1],
+      [true, 2],
+      [false, 1],
+    ] as const) {
+      const gate = buildPrismStageGateQuestions(stage2Enabled, stage);
+      for (const noulKey of [
+        "ready_for_stage2",
+        "off_topic_guard",
+        "resume_contradiction",
+        "prompt_injection",
+      ] as const) {
+        const q = gate[noulKey];
+        assert.equal(q.type, "noul");
+        assert.ok(q.criteria && q.criteria.true.trim().length > 0, `${noulKey} missing criteria.true`);
+        assert.ok(q.criteria && q.criteria.false.trim().length > 0, `${noulKey} missing criteria.false`);
+        assert.equal(/e\.g\./i.test(q.criteria.true), false);
+        assert.equal(/e\.g\./i.test(q.criteria.false), false);
+      }
+      assert.equal(gate.stage_route.type, "choice");
+      assert.equal(gate.answer_clarity.type, "score");
+      assertBehavioralAnchors(gate.answer_clarity.criteria, "answer_clarity");
+    }
 
     const sc = buildPrismScorecardQuestions(true);
     assert.equal(sc.role_fit.type, "score");
     assert.equal(sc.communication.type, "score");
     assert.equal(sc.applied_round.type, "score");
+    assertBehavioralAnchors(sc.role_fit.criteria, "role_fit");
+    assertBehavioralAnchors(sc.communication.criteria, "communication");
+    assertBehavioralAnchors(sc.applied_round.criteria, "applied_round");
   });
 
   it("keeps Stage 1 system prompt byte-for-byte immutable across turns for 105B KV caching", () => {

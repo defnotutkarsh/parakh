@@ -699,20 +699,119 @@ export function buildDualCampaignRows(
   return { campaignRow, rosterRow };
 }
 
+export const STAGE_START_STAGE2_MIN_PROB = 0.82;
+export const STAGE_WRAP_UP_MIN_PROB = 0.86;
+
 /**
  * Deterministic Stage 1 -> Stage 2 readiness gate shared by the Prism HUD snapshot
  * and server-side routing. Requires a minimum `readyScore >= 0.45` floor on the
- * `start_stage2` branch so high route confidence never skips uncovered Stage 1 probes.
+ * `start_stage2` branch so high route probability never skips uncovered Stage 1 probes.
  */
 export function shouldStartStage2(
   stageRoute: PrismStageRoute,
-  routeConfidence: number,
+  routeProb: number,
   readyScore: number,
 ): boolean {
   return (
-    (stageRoute === "start_stage2" && routeConfidence >= 0.72 && readyScore >= 0.45) ||
+    (stageRoute === "start_stage2" &&
+      routeProb >= STAGE_START_STAGE2_MIN_PROB &&
+      readyScore >= 0.45) ||
     readyScore >= 0.65
   );
+}
+
+/**
+ * Deterministic wrap-up threshold on raw `probabilities["wrap_up"]` from Prism `stage_route`.
+ */
+export function shouldWrapUpRoute(
+  stageRoute: PrismStageRoute,
+  routeProb: number,
+): boolean {
+  return stageRoute === "wrap_up" && routeProb >= STAGE_WRAP_UP_MIN_PROB;
+}
+
+export type PrismScoreLegend = Record<string, string> | string[];
+
+function clampUnitProbability(value: unknown): number {
+  return typeof value === "number" && Number.isFinite(value)
+    ? Math.round(Math.max(0, Math.min(1, value)) * 1000) / 1000
+    : 0;
+}
+
+/**
+ * Converts a 0..(N-1) Prism `score` answer into 0..100, handling both live object
+ * legends (`{ "0": "...", ... }`) and array legends cleanly.
+ */
+export function computePrismScorePct(
+  score: unknown,
+  legend?: PrismScoreLegend,
+  criteriaCount?: number,
+): number {
+  if (typeof score !== "number" || !Number.isFinite(score)) {
+    return 0;
+  }
+  const legendCount = Array.isArray(legend)
+    ? legend.length
+    : legend && typeof legend === "object"
+      ? Object.keys(legend).length
+      : 0;
+  const n = criteriaCount ?? (legendCount > 0 ? legendCount : 5);
+  if (n <= 1) return score > 0 ? 100 : 0;
+  const scaled = Math.round((score / (n - 1)) * 100);
+  return Math.max(0, Math.min(100, scaled));
+}
+
+/**
+ * Extracts normalized 0..1 score-bin probabilities ordered numerically 0..N-1
+ * so 5-bin probability bars never scramble when Prism returns an object `legend`.
+ */
+export function extractPrismScoreProbabilities(
+  probabilities: Record<string, number> | number[] | undefined,
+  legend?: PrismScoreLegend,
+  criteriaCount = 5,
+): number[] {
+  if (Array.isArray(probabilities)) {
+    return probabilities.map((v) => clampUnitProbability(v));
+  }
+  if (probabilities && typeof probabilities === "object") {
+    const probMap = probabilities as Record<string, unknown>;
+    if (Array.isArray(legend) && legend.length > 0) {
+      return legend.map((label, idx) => {
+        const byLabel = probMap[label];
+        if (typeof byLabel === "number" && Number.isFinite(byLabel)) {
+          return clampUnitProbability(byLabel);
+        }
+        return clampUnitProbability(probMap[String(idx)]);
+      });
+    }
+    if (legend && typeof legend === "object" && !Array.isArray(legend)) {
+      const entries = Object.entries(legend);
+      if (entries.length > 0) {
+        const ordered = entries
+          .map(([key, label], idx) => {
+            const num = /^\d+$/.test(key.trim())
+              ? Number(key.trim())
+              : Number.POSITIVE_INFINITY;
+            return { key, label, num, idx };
+          })
+          .sort((a, b) => a.num - b.num || a.idx - b.idx);
+        return ordered.map(({ key, label }) => {
+          const byLabel = probMap[label];
+          if (typeof byLabel === "number" && Number.isFinite(byLabel)) {
+            return clampUnitProbability(byLabel);
+          }
+          return clampUnitProbability(probMap[key]);
+        });
+      }
+    }
+    const keys = Object.keys(probMap);
+    const allNumeric = keys.length > 0 && keys.every((k) => /^\d+$/.test(k.trim()));
+    const orderedKeys = allNumeric
+      ? [...keys].sort((a, b) => Number(a.trim()) - Number(b.trim()))
+      : keys;
+    return orderedKeys.map((k) => clampUnitProbability(probMap[k]));
+  }
+  return Array.from({ length: criteriaCount }, () => 0);
 }
 
 export const STAGE1_OFF_TOPIC_THRESHOLD = 0.65;

@@ -6,6 +6,7 @@ import {
   reconcileCandidateCriteria,
   sanitizeValue,
   shouldStartStage2,
+  shouldWrapUpRoute,
   spokenExperience,
 } from "@/lib/policy";
 import {
@@ -30,6 +31,7 @@ import {
   createErrorResponse,
   getByokHeader,
   handleRouteError,
+  prismChoiceProbability,
   prismConfidenceFloat,
   prismScoreToPct,
   resolveSarvamAuth,
@@ -518,6 +520,7 @@ export async function POST(request: Request) {
       prismGate: PrismGateSnapshot;
       stageRoute: PrismStageRoute;
       routeConfidence: number;
+      routeProb: number;
       readyScore: number;
     } => {
       const readyScore = getNoulScore(answers.ready_for_stage2);
@@ -529,6 +532,7 @@ export async function POST(request: Request) {
         routeAnswer?.type === "choice" ? routeAnswer.choice : "probe_more",
       );
       const routeConfidence = prismConfidenceFloat(routeAnswer);
+      const routeProb = prismChoiceProbability(routeAnswer, stageRoute);
       const routeProbabilities =
         routeAnswer?.type === "choice" ? routeAnswer.probabilities : undefined;
       const answerClarityPct = prismScoreToPct(answers.answer_clarity, 5);
@@ -537,7 +541,7 @@ export async function POST(request: Request) {
         readyForStage2:
           allowReadyFlag &&
           stage2Enabled &&
-          shouldStartStage2(stageRoute, routeConfidence, readyScore),
+          shouldStartStage2(stageRoute, routeProb, readyScore),
         readyScore,
         stageRoute,
         offTopic: isOffTopicForStage(state.stage, offTopicScore),
@@ -551,7 +555,7 @@ export async function POST(request: Request) {
         ...(routeProbabilities ? { routeProbabilities } : {}),
       };
 
-      return { prismGate, stageRoute, routeConfidence, readyScore };
+      return { prismGate, stageRoute, routeConfidence, routeProb, readyScore };
     };
 
     const prismRequestParams = {
@@ -612,8 +616,7 @@ export async function POST(request: Request) {
 
       if (state.stage === 1) {
         if (
-          parsedPrism.stageRoute === "wrap_up" &&
-          parsedPrism.routeConfidence >= 0.78 &&
+          shouldWrapUpRoute(parsedPrism.stageRoute, parsedPrism.routeProb) &&
           nextTurnCount >= 2 &&
           substantiveTurns >= 1
         ) {
@@ -621,7 +624,7 @@ export async function POST(request: Request) {
         } else if (stage2Enabled && canEnterStage2Now) {
           const prismWantsStage2 = shouldStartStage2(
             parsedPrism.stageRoute,
-            parsedPrism.routeConfidence,
+            parsedPrism.routeProb,
             parsedPrism.readyScore,
           );
           const budgetRequiresStage2 = nextTurnCount >= Math.min(4, Math.max(2, maxTurns - 3));
@@ -631,8 +634,7 @@ export async function POST(request: Request) {
           }
         }
       } else if (
-        parsedPrism.stageRoute === "wrap_up" &&
-        parsedPrism.routeConfidence >= 0.78 &&
+        shouldWrapUpRoute(parsedPrism.stageRoute, parsedPrism.routeProb) &&
         stage2CandidateTurns >= 3
       ) {
         shouldWrapUp = true;

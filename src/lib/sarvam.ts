@@ -1,3 +1,4 @@
+import { computePrismScorePct, extractPrismScoreProbabilities } from "./policy";
 import { defaultTtsCache, isSpeakableText } from "./ratelimit";
 import {
   BYOK_HEADER,
@@ -338,7 +339,7 @@ export async function sarvamChat(params: {
 }
 
 export type PrismQuestion =
-  | { type: "noul"; instructions: string }
+  | { type: "noul"; instructions: string; criteria?: { true: string; false: string } }
   | { type: "choice"; instructions: string; criteria: Record<string, string> }
   | { type: "score"; instructions: string; criteria: string[] };
 
@@ -358,13 +359,14 @@ export interface PrismScoreAnswer {
   type: "score";
   score: number;
   confidence: number;
-  legend: string[];
+  legend: Record<string, string> | string[];
   probabilities: Record<string, number> | number[];
 }
 
 export type PrismAnswer = PrismNoulAnswer | PrismChoiceAnswer | PrismScoreAnswer;
 
 export interface PrismUsage {
+  input_tokens?: number;
   prompt_tokens?: number;
   output_tokens?: number;
   total_tokens?: number;
@@ -374,13 +376,10 @@ export function prismScoreToPct(
   answer: PrismAnswer | undefined,
   criteriaCount?: number,
 ): number {
-  if (!answer || answer.type !== "score" || typeof answer.score !== "number") {
+  if (!answer || answer.type !== "score") {
     return 0;
   }
-  const n = criteriaCount ?? answer.legend?.length ?? 5;
-  if (n <= 1) return answer.score > 0 ? 100 : 0;
-  const scaled = Math.round((answer.score / (n - 1)) * 100);
-  return Math.max(0, Math.min(100, scaled));
+  return computePrismScorePct(answer.score, answer.legend, criteriaCount);
 }
 
 export function prismConfidenceFloat(answer: PrismAnswer | undefined): number {
@@ -389,6 +388,21 @@ export function prismConfidenceFloat(answer: PrismAnswer | undefined): number {
   }
   const clamped = Math.max(0, Math.min(1, answer.confidence));
   return Math.round(clamped * 1000) / 1000;
+}
+
+export function prismChoiceProbability(
+  answer: PrismAnswer | undefined,
+  choiceKey: string,
+): number {
+  if (!answer || answer.type !== "choice") {
+    return 0;
+  }
+  const raw = answer.probabilities?.[choiceKey];
+  if (typeof raw === "number" && Number.isFinite(raw)) {
+    const clamped = Math.max(0, Math.min(1, raw));
+    return Math.round(clamped * 1000) / 1000;
+  }
+  return prismConfidenceFloat(answer);
 }
 
 export function prismConfidencePct(answer: PrismAnswer | undefined): number {
@@ -405,26 +419,7 @@ export function prismProbabilitiesArray(
   if (!answer || answer.type !== "score") {
     return Array.from({ length: criteriaCount }, () => 0);
   }
-  const probs = answer.probabilities;
-  if (Array.isArray(probs)) {
-    return probs.map((v) =>
-      typeof v === "number" && Number.isFinite(v)
-        ? Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000
-        : 0,
-    );
-  }
-  if (probs && typeof probs === "object") {
-    const keys = Array.isArray(answer.legend) && answer.legend.length > 0
-      ? answer.legend
-      : Object.keys(probs);
-    return keys.map((k) => {
-      const v = (probs as Record<string, unknown>)[k];
-      return typeof v === "number" && Number.isFinite(v)
-        ? Math.round(Math.max(0, Math.min(1, v)) * 1000) / 1000
-        : 0;
-    });
-  }
-  return Array.from({ length: criteriaCount }, () => 0);
+  return extractPrismScoreProbabilities(answer.probabilities, answer.legend, criteriaCount);
 }
 
 export async function sarvamPrism(params: {

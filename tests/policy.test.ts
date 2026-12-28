@@ -15,9 +15,11 @@ const {
   chooseHonorific,
   computeDeterministicVerdict,
   computePolicyMatchPct,
+  computePrismScorePct,
   decideRetry,
   escapeFormulaSafeCsvCell,
   evaluateCandidatePolicy,
+  extractPrismScoreProbabilities,
   formatIstDate,
   isOffTopicForStage,
   normalizeIndianPhone,
@@ -25,7 +27,9 @@ const {
   reconcileCandidateCriteria,
   sanitizeValue,
   shouldStartStage2,
+  shouldWrapUpRoute,
   spokenExperience,
+  STAGE_WRAP_UP_MIN_PROB,
   validateCampaignCandidates,
   verdictToCandidateStatus,
 } = (await import(new URL("../src/lib/policy.ts", import.meta.url).href)) as PolicyModule;
@@ -402,17 +406,78 @@ describe("campaign retry, validation & dual CSV helpers", () => {
   });
 });
 
-describe("shouldStartStage2", () => {
-  it("blocks early Stage 2 jump when stageRoute confidence is high but readyScore is below 0.45 (4b repro)", () => {
+describe("shouldStartStage2 & shouldWrapUpRoute", () => {
+  it("blocks early Stage 2 jump when stageRoute prob is high but readyScore is below 0.45 (4b repro) or prob < 0.82", () => {
     assert.equal(shouldStartStage2("start_stage2", 0.9, 0.152), false);
     assert.equal(shouldStartStage2("start_stage2", 0.95, 0.44), false);
-    assert.equal(shouldStartStage2("start_stage2", 0.71, 0.5), false);
+    assert.equal(shouldStartStage2("start_stage2", 0.72, 0.5), false);
+    assert.equal(shouldStartStage2("start_stage2", 0.81, 0.5), false);
   });
 
-  it("allows Stage 2 when start_stage2 meets both confidence and readiness floors or readyScore >= 0.65", () => {
-    assert.equal(shouldStartStage2("start_stage2", 0.72, 0.45), true);
+  it("allows Stage 2 when start_stage2 meets 0.82 probability + 0.45 readiness floors or readyScore >= 0.65", () => {
+    assert.equal(shouldStartStage2("start_stage2", 0.82, 0.45), true);
     assert.equal(shouldStartStage2("probe_more", 0.5, 0.65), true);
     assert.equal(shouldStartStage2("probe_more", 0.95, 0.64), false);
+  });
+
+  it("enforces 0.86 raw probability threshold for wrap_up routing", () => {
+    assert.equal(STAGE_WRAP_UP_MIN_PROB, 0.86);
+    assert.equal(shouldWrapUpRoute("wrap_up", 0.85), false);
+    assert.equal(shouldWrapUpRoute("wrap_up", 0.86), true);
+    assert.equal(shouldWrapUpRoute("wrap_up", 0.94), true);
+    assert.equal(shouldWrapUpRoute("probe_more", 0.99), false);
+    assert.equal(shouldWrapUpRoute("start_stage2", 0.99), false);
+  });
+});
+
+describe("Prism score object-legend calibration helpers", () => {
+  it("computes score percentage from both live object legends and array legends", () => {
+    const objectLegend: Record<string, string> = {
+      "2": "Moderate",
+      "0": "Poor",
+      "4": "Exceptional",
+      "1": "Weak",
+      "3": "Strong",
+    };
+    assert.equal(computePrismScorePct(3, objectLegend), 75);
+    assert.equal(computePrismScorePct(4, objectLegend), 100);
+    assert.equal(computePrismScorePct(0, objectLegend), 0);
+    assert.equal(computePrismScorePct(2, ["low", "mid", "high"]), 100);
+    assert.equal(computePrismScorePct(1, ["low", "mid", "high"]), 50);
+  });
+
+  it("orders 5-bin score probabilities numerically 0..N-1 for object legends (label-keyed and index-keyed)", () => {
+    const unorderedLegend: Record<string, string> = {
+      "3": "Strong anchor",
+      "0": "Poor anchor",
+      "4": "Exceptional anchor",
+      "1": "Weak anchor",
+      "2": "Moderate anchor",
+    };
+
+    const byLabel = extractPrismScoreProbabilities(
+      {
+        "Exceptional anchor": 0.15,
+        "Poor anchor": 0.05,
+        "Strong anchor": 0.45,
+        "Weak anchor": 0.1,
+        "Moderate anchor": 0.25,
+      },
+      unorderedLegend,
+    );
+    assert.deepEqual(byLabel, [0.05, 0.1, 0.25, 0.45, 0.15]);
+
+    const byIndexKey = extractPrismScoreProbabilities(
+      { "4": 0.12, "2": 0.28, "0": 0.04, "3": 0.46, "1": 0.1 },
+      unorderedLegend,
+    );
+    assert.deepEqual(byIndexKey, [0.04, 0.1, 0.28, 0.46, 0.12]);
+
+    const fromArrayLegend = extractPrismScoreProbabilities(
+      { "0": 0.1, "1": 0.2, "2": 0.3, "3": 0.25, "4": 0.15 },
+      ["Poor anchor", "Weak anchor", "Moderate anchor", "Strong anchor", "Exceptional anchor"],
+    );
+    assert.deepEqual(fromArrayLegend, [0.1, 0.2, 0.3, 0.25, 0.15]);
   });
 });
 
