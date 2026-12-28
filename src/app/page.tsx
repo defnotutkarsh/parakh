@@ -22,10 +22,12 @@ import type {
   TranscriptTurn,
 } from "@/lib/types";
 import {
+  EMPTY_TELEPHONY_CONFIG,
   ParakhApiError,
   compileJdApi,
   parseResumeApi,
   scorecardApi,
+  type TelephonyByokConfig,
 } from "@/lib/client/api";
 import { useVoiceSession } from "@/hooks/useVoiceSession";
 import {
@@ -229,8 +231,11 @@ export default function ParakhAppPage() {
     directCandidateOverride ??
     (surfaceOverride === null && urlView === "candidate");
 
-  // BYOK key stays strictly in React memory (never written to localStorage/sessionStorage)
+  // BYOK key & optional PSTN credentials stay strictly in React memory (never persisted to storage)
   const [byokKey, setByokKey] = useState("");
+  const [telephonyConfig, setTelephonyConfig] = useState<TelephonyByokConfig>(
+    EMPTY_TELEPHONY_CONFIG,
+  );
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [roleBriefOpen, setRoleBriefOpen] = useState(false);
   const [detailTab, setDetailTab] = useState<DetailStageTab>("overview");
@@ -911,6 +916,13 @@ export default function ParakhAppPage() {
           prismGate={voiceSession.lastPrismGate}
           scorecard={selectedCandidate?.scorecard ?? null}
           candidateName={selectedCandidate?.name ?? null}
+          candidatePhone={selectedCandidate?.phone ?? null}
+          roleTitle={activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name}
+          telephonyConfig={telephonyConfig}
+          onChangeTelephonyConfig={setTelephonyConfig}
+          onClearTelephonyConfig={() =>
+            setTelephonyConfig(EMPTY_TELEPHONY_CONFIG)
+          }
         />
       </>
     );
@@ -1052,6 +1064,13 @@ export default function ParakhAppPage() {
         prismGate={voiceSession.lastPrismGate}
         scorecard={selectedCandidate?.scorecard ?? null}
         candidateName={selectedCandidate?.name ?? null}
+        candidatePhone={selectedCandidate?.phone ?? null}
+        roleTitle={activeCampaign.compiledJd?.roleTitle ?? activeCampaign.name}
+        telephonyConfig={telephonyConfig}
+        onChangeTelephonyConfig={setTelephonyConfig}
+        onClearTelephonyConfig={() =>
+          setTelephonyConfig(EMPTY_TELEPHONY_CONFIG)
+        }
       />
     </div>
   );

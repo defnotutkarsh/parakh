@@ -5,11 +5,17 @@ import {
   Activity,
   AlertTriangle,
   BarChart3,
+  Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  Copy,
   Cpu,
   Eye,
   EyeOff,
   KeyRound,
+  Loader2,
+  PhoneCall,
   RefreshCw,
   ShieldCheck,
   Volume2,
@@ -24,8 +30,16 @@ import {
   type LatencyBreakdown,
   type PrismGateSnapshot,
   type PrismScorecard,
+  type TelephonyDialResponse,
+  type TelephonyProvider,
 } from "@/lib/types";
-import { buildAuthHeaders } from "@/lib/client/api";
+import {
+  EMPTY_TELEPHONY_CONFIG,
+  ParakhApiError,
+  buildAuthHeaders,
+  telephonyDialApi,
+  type TelephonyByokConfig,
+} from "@/lib/client/api";
 
 export interface JudgeInspectorDrawerProps {
   open: boolean;
@@ -39,6 +53,11 @@ export interface JudgeInspectorDrawerProps {
   prismGate?: PrismGateSnapshot | null;
   scorecard?: PrismScorecard | null;
   candidateName?: string | null;
+  candidatePhone?: string | null;
+  roleTitle?: string | null;
+  telephonyConfig?: TelephonyByokConfig;
+  onChangeTelephonyConfig?: (next: TelephonyByokConfig) => void;
+  onClearTelephonyConfig?: () => void;
 }
 
 interface HealthFetchState {
@@ -60,6 +79,31 @@ function clampPct(value: number): number {
 function formatUploadLimitMb(bytes: number): string {
   const mb = bytes / (1024 * 1024);
   return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`;
+}
+
+const E164_PATTERN = /^\+[1-9]\d{7,14}$/;
+
+function isValidE164(value: string): boolean {
+  return E164_PATTERN.test(value.trim());
+}
+
+function isValidWssUrl(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("wss://")) return false;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === "wss:" && parsed.hostname.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+function isDialableCandidatePhone(value: string): boolean {
+  const trimmed = value.trim();
+  if (!trimmed) return false;
+  if (isValidE164(trimmed)) return true;
+  const digits = trimmed.replace(/\D/g, "");
+  return digits.length >= 10 && digits.length <= 15;
 }
 
 function ProbabilityHistogram({
@@ -175,14 +219,33 @@ function JudgeInspectorDrawerPanel({
   prismGate = null,
   scorecard = null,
   candidateName = null,
+  candidatePhone = null,
+  roleTitle = null,
+  telephonyConfig = EMPTY_TELEPHONY_CONFIG,
+  onChangeTelephonyConfig,
+  onClearTelephonyConfig,
 }: Omit<JudgeInspectorDrawerProps, "open">) {
   const titleId = useId();
   const keyInputId = useId();
+  const pstnIdInputId = useId();
+  const pstnTokenInputId = useId();
+  const pstnFromInputId = useId();
+  const pstnWssInputId = useId();
 
   const [draftKey, setDraftKey] = useState(byokKey);
   const [revealed, setRevealed] = useState(false);
   const [keyStatusNote, setKeyStatusNote] = useState<string | null>(null);
   const [healthNonce, setHealthNonce] = useState(0);
+
+  // Collapsible Section E — Outbound PSTN (BYOK · Preview), memory-only via parent state
+  const [pstnExpanded, setPstnExpanded] = useState(false);
+  const [pstnTokenRevealed, setPstnTokenRevealed] = useState(false);
+  const [pstnBusyMode, setPstnBusyMode] = useState<"dry" | "live" | null>(null);
+  const [pstnError, setPstnError] = useState<string | null>(null);
+  const [pstnResult, setPstnResult] = useState<TelephonyDialResponse | null>(
+    null,
+  );
+  const [xmlCopied, setXmlCopied] = useState(false);
 
   const trimmedActiveKey = byokKey.trim();
   const byokActive = trimmedActiveKey.length > 0;
@@ -270,6 +333,97 @@ function JudgeInspectorDrawerPanel({
     setRevealed(false);
     onClearByokKey();
     setKeyStatusNote("Key cleared from tab memory.");
+  };
+
+  const normalizedCandidatePhone = (candidatePhone ?? "").trim();
+  const hasValidCandidatePhone = isDialableCandidatePhone(
+    normalizedCandidatePhone,
+  );
+  const hasValidFromNumber = isValidE164(telephonyConfig.fromNumber);
+  const hasValidStreamUrl = isValidWssUrl(telephonyConfig.streamWssUrl);
+  const hasPstnCredentials =
+    telephonyConfig.accountId.trim().length > 0 &&
+    telephonyConfig.authToken.trim().length > 0;
+  const hasAnyPstnInput = Boolean(
+    telephonyConfig.accountId.trim() ||
+      telephonyConfig.authToken.trim() ||
+      telephonyConfig.fromNumber.trim() ||
+      telephonyConfig.streamWssUrl.trim(),
+  );
+
+  const canRunDryRun =
+    pstnBusyMode === null &&
+    hasValidCandidatePhone &&
+    hasValidFromNumber &&
+    hasValidStreamUrl;
+
+  const canPlaceLiveCall =
+    pstnBusyMode === null &&
+    hasPstnCredentials &&
+    hasValidCandidatePhone &&
+    hasValidFromNumber &&
+    hasValidStreamUrl;
+
+  const updatePstnField = <K extends keyof TelephonyByokConfig>(
+    key: K,
+    value: TelephonyByokConfig[K],
+  ) => {
+    setPstnError(null);
+    onChangeTelephonyConfig?.({
+      ...telephonyConfig,
+      [key]: value,
+    });
+  };
+
+  const handleRunTelephonyDial = async (dryRun: boolean) => {
+    if (pstnBusyMode !== null) return;
+    setPstnBusyMode(dryRun ? "dry" : "live");
+    setPstnError(null);
+    setXmlCopied(false);
+
+    try {
+      const response = await telephonyDialApi({
+        payload: {
+          provider: telephonyConfig.provider,
+          toNumber: normalizedCandidatePhone,
+          fromNumber: telephonyConfig.fromNumber.trim(),
+          candidateName: (candidateName ?? "").trim() || "Applicant",
+          roleTitle: (roleTitle ?? "").trim() || "Open Role",
+          streamWssUrl: telephonyConfig.streamWssUrl.trim(),
+          dryRun,
+        },
+        accountId: telephonyConfig.accountId,
+        authToken: telephonyConfig.authToken,
+      });
+      setPstnResult(response);
+    } catch (err) {
+      if (err instanceof ParakhApiError) {
+        setPstnError(err.message);
+      } else {
+        setPstnError("Telephony request failed. Check parameters and retry.");
+      }
+    } finally {
+      setPstnBusyMode(null);
+    }
+  };
+
+  const handleClearPstn = () => {
+    setPstnTokenRevealed(false);
+    setPstnError(null);
+    setPstnResult(null);
+    setXmlCopied(false);
+    onClearTelephonyConfig?.();
+  };
+
+  const handleCopyXml = async () => {
+    if (!pstnResult?.answerXml) return;
+    try {
+      await navigator.clipboard.writeText(pstnResult.answerXml);
+      setXmlCopied(true);
+      window.setTimeout(() => setXmlCopied(false), 1800);
+    } catch {
+      // Clipboard unavailable
+    }
   };
 
   // Section B — Live 6-API Pipeline Latency Waterfall (strictly real measured ms only)
@@ -969,6 +1123,350 @@ function JudgeInspectorDrawerPanel({
                   confidence={scorecard.confidences?.appliedRound}
                   accentColor="#1F6E4A"
                 />
+              </div>
+            )}
+          </section>
+
+          {/* SECTION E — Outbound PSTN (BYOK · Preview, strictly memory-only) */}
+          <section
+            aria-label="Outbound PSTN BYOK Preview"
+            className="rounded-xl bg-white border border-[#E7DDD1] shadow-[var(--shadow-card)] overflow-hidden"
+          >
+            <button
+              type="button"
+              aria-expanded={pstnExpanded}
+              onClick={() => setPstnExpanded((v) => !v)}
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6F0]/70 transition-colors cursor-pointer"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <PhoneCall
+                  className="w-4 h-4 text-[#C25934] shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="text-sm font-semibold text-[#1C1917] truncate">
+                  Outbound PSTN (BYOK · Preview)
+                </span>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                {hasPstnCredentials && (
+                  <span className="inline-flex items-center rounded-full border border-[#B7DEC8] bg-[#ECF6F0] px-2 py-0.5 text-[10px] font-medium text-[#165237]">
+                    In memory
+                  </span>
+                )}
+                {pstnExpanded ? (
+                  <ChevronDown
+                    className="w-4 h-4 text-[#78716C]"
+                    aria-hidden="true"
+                  />
+                ) : (
+                  <ChevronRight
+                    className="w-4 h-4 text-[#78716C]"
+                    aria-hidden="true"
+                  />
+                )}
+              </div>
+            </button>
+
+            {pstnExpanded && (
+              <div className="px-4 pb-4 pt-3 border-t border-[#E7DDD1] space-y-3.5">
+                <p className="rounded-lg border border-[#F6DC9E] bg-[#FEF7E7] px-3 py-2 text-xs text-[#92400E] leading-relaxed">
+                  BYOK preview — live PSTN audio requires an external WSS media
+                  bridge; browser calls stay 100% serverless on Vercel.
+                </p>
+
+                {/* Target Candidate Summary */}
+                <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 px-3 py-2 space-y-0.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[#78716C]">Target applicant</span>
+                    <span className="font-medium text-[#1C1917] truncate">
+                      {candidateName || "None selected"}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                    <span className="font-sans text-xs text-[#78716C]">
+                      Phone
+                    </span>
+                    <span
+                      className={
+                        hasValidCandidatePhone
+                          ? "text-[#1C1917]"
+                          : "text-[#9B2C2C]"
+                      }
+                    >
+                      {normalizedCandidatePhone || "Missing candidate phone"}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Provider Toggle */}
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium text-[#57534E]">
+                    Telephony Provider
+                  </span>
+                  <div
+                    role="group"
+                    aria-label="Telephony provider"
+                    className="grid grid-cols-2 rounded-lg border border-[#D4C5B3] bg-[#FAF6F0] p-0.5"
+                  >
+                    {(["plivo", "twilio"] as readonly TelephonyProvider[]).map(
+                      (prov) => {
+                        const active = telephonyConfig.provider === prov;
+                        return (
+                          <button
+                            key={prov}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => updatePstnField("provider", prov)}
+                            className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                              active
+                                ? "bg-white text-[#1C1917] shadow-xs"
+                                : "text-[#57534E] hover:text-[#1C1917]"
+                            }`}
+                          >
+                            {prov === "plivo" ? "Plivo" : "Twilio"}
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
+                </div>
+
+                {/* Credentials & Bridge Inputs (React state only) */}
+                <div className="space-y-2.5">
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={pstnIdInputId}
+                      className="block text-xs font-medium text-[#57534E]"
+                    >
+                      {telephonyConfig.provider === "plivo"
+                        ? "Auth ID (Plivo)"
+                        : "Account SID (Twilio)"}
+                    </label>
+                    <input
+                      id={pstnIdInputId}
+                      type="text"
+                      value={telephonyConfig.accountId}
+                      onChange={(e) =>
+                        updatePstnField("accountId", e.target.value)
+                      }
+                      placeholder={
+                        telephonyConfig.provider === "plivo"
+                          ? "MAXXXXXXXXXXXXXXXXXX"
+                          : "ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+                      }
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={pstnTokenInputId}
+                      className="block text-xs font-medium text-[#57534E]"
+                    >
+                      Auth Token
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id={pstnTokenInputId}
+                        type={pstnTokenRevealed ? "text" : "password"}
+                        value={telephonyConfig.authToken}
+                        onChange={(e) =>
+                          updatePstnField("authToken", e.target.value)
+                        }
+                        placeholder="Tab-memory only (not saved to storage)"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white pl-3 pr-9 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setPstnTokenRevealed((v) => !v)}
+                        aria-label={
+                          pstnTokenRevealed
+                            ? "Hide Auth Token"
+                            : "Show Auth Token"
+                        }
+                        className="absolute right-2 p-1 rounded-md text-[#78716C] hover:text-[#1C1917] transition-colors cursor-pointer"
+                      >
+                        {pstnTokenRevealed ? (
+                          <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <Eye className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={pstnFromInputId}
+                      className="block text-xs font-medium text-[#57534E]"
+                    >
+                      Caller ID (E.164)
+                    </label>
+                    <input
+                      id={pstnFromInputId}
+                      type="text"
+                      value={telephonyConfig.fromNumber}
+                      onChange={(e) =>
+                        updatePstnField("fromNumber", e.target.value)
+                      }
+                      placeholder="+918045678900"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <label
+                      htmlFor={pstnWssInputId}
+                      className="block text-xs font-medium text-[#57534E]"
+                    >
+                      Media Bridge WSS URL (wss://...)
+                    </label>
+                    <input
+                      id={pstnWssInputId}
+                      type="url"
+                      value={telephonyConfig.streamWssUrl}
+                      onChange={(e) =>
+                        updatePstnField("streamWssUrl", e.target.value)
+                      }
+                      placeholder="wss://bridge.example.com/parakh-stream"
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                    />
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
+                <div className="flex flex-col gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    disabled={!canRunDryRun}
+                    onClick={() => {
+                      void handleRunTelephonyDial(true);
+                    }}
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#C25934] hover:bg-[#A64726] disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                  >
+                    {pstnBusyMode === "dry" && (
+                      <Loader2
+                        className="w-3.5 h-3.5 animate-spin shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span>Validate &amp; Preview XML (Dry Run)</span>
+                  </button>
+
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!canPlaceLiveCall}
+                      title={
+                        !canPlaceLiveCall
+                          ? "Enter Auth ID, Auth Token, E.164 Caller ID, wss:// Media Bridge URL, and select an applicant with a phone number"
+                          : "Place live BYOK outbound call via your own telephony account"
+                      }
+                      onClick={() => {
+                        void handleRunTelephonyDial(false);
+                      }}
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium text-[#1C1917] transition-colors cursor-pointer"
+                    >
+                      {pstnBusyMode === "live" && (
+                        <Loader2
+                          className="w-3.5 h-3.5 animate-spin shrink-0"
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span>Place BYOK Call</span>
+                    </button>
+
+                    {hasAnyPstnInput && (
+                      <button
+                        type="button"
+                        onClick={handleClearPstn}
+                        className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0] hover:bg-[#F3ECE3] px-3 py-2 text-xs font-medium text-[#57534E] hover:text-[#1C1917] transition-colors cursor-pointer shrink-0"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {!hasValidFromNumber || !hasValidStreamUrl || !hasValidCandidatePhone ? (
+                  <p className="text-[11px] text-[#78716C] leading-relaxed">
+                    Dry run needs a valid E.164 Caller ID (
+                    <span className="font-mono text-[#57534E]">+...</span>), a{" "}
+                    <span className="font-mono text-[#57534E]">wss://</span>{" "}
+                    bridge URL, and a candidate phone number (₹0 spend, no
+                    credentials required). Live dialing also requires your Auth
+                    ID and Auth Token.
+                  </p>
+                ) : null}
+
+                {pstnError && (
+                  <div
+                    role="alert"
+                    className="rounded-lg border border-[#F5C2C2] bg-[#FDF0F0] px-3 py-2 text-xs text-[#9B2C2C] leading-relaxed break-words"
+                  >
+                    {pstnError}
+                  </div>
+                )}
+
+                {pstnResult && (
+                  <div className="rounded-lg border border-[#B7DEC8] bg-[#ECF6F0]/60 p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#165237]">
+                        <CheckCircle2
+                          className="w-3.5 h-3.5 text-[#1F6E4A] shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span>
+                          {pstnResult.dryRun
+                            ? `Dry run valid (${pstnResult.provider}) · ₹0`
+                            : `Call ${pstnResult.status}`}
+                        </span>
+                      </span>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void handleCopyXml();
+                        }}
+                        className="inline-flex items-center gap-1 rounded-md border border-[#B7DEC8] bg-white px-2 py-1 text-[11px] font-medium text-[#165237] hover:bg-[#ECF6F0] transition-colors cursor-pointer"
+                      >
+                        {xmlCopied ? (
+                          <>
+                            <Check className="w-3 h-3" aria-hidden="true" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" aria-hidden="true" />
+                            <span>Copy XML</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {pstnResult.callId && (
+                      <div className="font-mono text-[11px] text-[#165237] break-all">
+                        callId: {pstnResult.callId}
+                      </div>
+                    )}
+
+                    <div className="font-mono text-[10.5px] text-[#57534E] break-all">
+                      stream: {pstnResult.streamUrlRedacted}
+                    </div>
+
+                    <pre className="max-h-48 overflow-auto rounded-md border border-[#E7DDD1] bg-white p-2.5 font-mono text-[10.5px] leading-relaxed text-[#1C1917] whitespace-pre">
+                      {pstnResult.answerXml}
+                    </pre>
+                  </div>
+                )}
               </div>
             )}
           </section>

@@ -1,6 +1,11 @@
 import {
   BYOK_HEADER,
   MAX_UPLOAD_BYTES,
+  TELEPHONY_FROM_HEADER,
+  TELEPHONY_ID_HEADER,
+  TELEPHONY_PROVIDER_HEADER,
+  TELEPHONY_STREAM_URL_HEADER,
+  TELEPHONY_TOKEN_HEADER,
   type ApiErrorCode,
   type ApiErrorResponse,
   type CompileJdResponse,
@@ -9,6 +14,9 @@ import {
   type ParseResumeResponse,
   type ScorecardRequest,
   type ScorecardResponse,
+  type TelephonyDialRequest,
+  type TelephonyDialResponse,
+  type TelephonyProvider,
   type TranslateRequest,
   type TranslateResponse,
   type VoiceTurnResponse,
@@ -16,6 +24,22 @@ import {
   type VoiceTurnStartRequest,
   type VoiceTurnTextRequest,
 } from "@/lib/types";
+
+export interface TelephonyByokConfig {
+  provider: TelephonyProvider;
+  accountId: string;
+  authToken: string;
+  fromNumber: string;
+  streamWssUrl: string;
+}
+
+export const EMPTY_TELEPHONY_CONFIG: TelephonyByokConfig = {
+  provider: "plivo",
+  accountId: "",
+  authToken: "",
+  fromNumber: "",
+  streamWssUrl: "",
+};
 
 export class ParakhApiError extends Error {
   status: number;
@@ -268,4 +292,41 @@ export async function translateTextApi(
   }
 
   return data;
+}
+
+export async function telephonyDialApi(params: {
+  payload: TelephonyDialRequest;
+  accountId?: string;
+  authToken?: string;
+}): Promise<TelephonyDialResponse> {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    [TELEPHONY_PROVIDER_HEADER]: params.payload.provider,
+  };
+
+  const trimmedId = params.accountId?.trim() ?? "";
+  const trimmedToken = params.authToken?.trim() ?? "";
+  const trimmedFrom = params.payload.fromNumber.trim();
+  const trimmedStream = params.payload.streamWssUrl.trim();
+
+  if (trimmedId) headers[TELEPHONY_ID_HEADER] = trimmedId;
+  if (trimmedToken) headers[TELEPHONY_TOKEN_HEADER] = trimmedToken;
+  if (trimmedFrom) headers[TELEPHONY_FROM_HEADER] = trimmedFrom;
+  if (trimmedStream) headers[TELEPHONY_STREAM_URL_HEADER] = trimmedStream;
+
+  const res = await fetch("/api/telephony/dial", {
+    method: "POST",
+    headers,
+    body: JSON.stringify({
+      ...params.payload,
+      toNumber: params.payload.toNumber.trim(),
+      fromNumber: trimmedFrom,
+      streamWssUrl: trimmedStream,
+    }),
+  });
+
+  if (!res.ok) {
+    throw await parseApiError(res);
+  }
+  return (await res.json()) as TelephonyDialResponse;
 }
