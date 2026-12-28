@@ -70,7 +70,7 @@ flowchart LR
     UI -->|"POST /api/parse-resume"| DOC["Sarvam Document AI (/doc-ai/v1/job/parse)"]
     DOC -->|"Sorted Blocks"| LLM1["Sarvam 105B (Facts JSON)"]
     LLM1 -->|"SHA-256 Cache"| POL["Deterministic Policy Engine (policy.ts)"]
-    UI -->|"AEC3 Auto-VAD -> /api/voice-turn"| STT["Saaras v4 (codemix + 50 keyterms)"]
+    UI -->|"AEC3 Auto-VAD -> /api/voice-turn"| STT["Saaras v4 (codemix + up to 12 keyterms)"]
     STT -->|"Transcript"| PRISM["Sarvam Prism (/v2/systemone)"]
     STT -->|"Transcript + Stage Gate"| LLM2["Sarvam 105B Conversations (KV Cached)"]
     LLM2 -->|"Reply"| TTS["Bulbul v4 Flash (/text-to-speech MP3)"]
@@ -83,7 +83,7 @@ flowchart LR
 | # | Sarvam Product | Endpoint / Model | Role & Measured `bom1` Performance |
 |---|---|---|---|
 | 1 | **Sarvam Document AI** | `POST /doc-ai/v1/job/parse` (`sarvam-vision`) | Parses messy/scanned candidate PDFs into reading-order blocks with SHA-256 caching and partial-OCR resilience |
-| 2 | **Saaras v4 STT** | `POST /speech-to-text` (`saaras:v4`, `codemix`) | Transcribes Indian code-mixed speech across 10 Indian languages + English with dynamic 50-term JD keyterms (`155ms` live) |
+| 2 | **Saaras v4 STT** | `POST /speech-to-text` (`saaras:v4`, `codemix`) | Transcribes Indian code-mixed speech across 10 Indian languages + English with up to 12 dynamic JD keyterms (`155ms` live) |
 | 3 | **Sarvam Prism** | `POST /v2/systemone` (`sarvam-prism`) | Calibrated System 1 engine for Stage 1 to 2 gating, behavioral rubric scores, and criterion fallbacks (`80-181ms` live) |
 | 4 | **Sarvam 105B** | `POST /v2/chat/completions` (`sarvam-105b-conversations`) | Structured JSON JD/facts extraction, KV-cached dialogue (`97.1%` S1 / `88.4-92.7%` S2 cache hits, `121-200ms` live), verbatim quotes |
 | 5 | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`, MP3) | Natural voices across 10 Indian languages, Hinglish & English (`3.761/5.0` mean UTMOS22 MOS, `570-988ms` live, `0ms` LRU hit, `enable_preprocessing: false`) |

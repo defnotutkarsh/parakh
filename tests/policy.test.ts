@@ -584,11 +584,11 @@ describe("Checkpoint 3 Stranger Test guards (deleted criteria + Stage 2 off-topi
 });
 
 describe("buildTurnKeyterms", () => {
-  it("merges JD, candidate, and Indian hiring tokens with case-insensitive dedupe", () => {
+  it("keeps only high-signal proper nouns, JD acronyms, and CTC/LPA with case-insensitive dedupe", () => {
     const terms = buildTurnKeyterms({
       compiledJd: {
         roleTitle: "Inside Sales Associate",
-        keyterms: ["outbound", "CRM", "  Zoho CRM  ", "crm", "Shift"],
+        keyterms: ["SaaS", "CRM", "  Zoho CRM  ", "crm"],
       },
       candidate: {
         name: "Aarav Sharma",
@@ -601,26 +601,28 @@ describe("buildTurnKeyterms", () => {
       },
     });
 
-    assert.ok(terms.includes("outbound"));
+    assert.ok(terms.includes("Aarav Sharma"));
+    assert.ok(terms.includes("Bengaluru"));
+    assert.ok(terms.includes("SaaS"));
     assert.ok(terms.includes("CRM"));
     assert.equal(terms.filter((t) => t.toLowerCase() === "crm").length, 1);
-    assert.equal(terms.filter((t) => t.toLowerCase() === "shift").length, 1);
     assert.ok(terms.includes("Zoho CRM"));
-    assert.ok(terms.includes("Inside Sales Associate"));
-    assert.ok(terms.includes("Aarav Sharma"));
-    assert.ok(terms.includes("Lead Generation"));
-    assert.ok(terms.includes("Bengaluru"));
-    assert.ok(terms.includes("Sales Executive"));
-    assert.ok(terms.includes("daily SMB outbound demos"));
     assert.ok(terms.includes("CTC"));
     assert.ok(terms.includes("LPA"));
-    assert.ok(terms.includes("notice period"));
-    assert.ok(terms.includes("on-site"));
+
+    // Generic/noisy fields excluded to prevent STT over-biasing
+    assert.equal(terms.includes("Inside Sales Associate"), false);
+    assert.equal(terms.includes("Lead Generation"), false);
+    assert.equal(terms.includes("Sales Executive"), false);
+    assert.equal(terms.includes("daily SMB outbound demos"), false);
+    assert.equal(terms.includes("shift"), false);
+    assert.equal(terms.includes("on-site"), false);
+    assert.equal(terms.includes("notice period"), false);
   });
 
-  it("enforces Saaras v4 <=50 keyterms cap and <=64 char clamp", () => {
+  it("enforces slim <=12 keyterms cap and <=64 char clamp", () => {
     const longTerm = "A".repeat(90);
-    const manyTerms = Array.from({ length: 65 }, (_, i) => `keyterm_${i + 1}`);
+    const manyTerms = Array.from({ length: 20 }, (_, i) => `keyterm_${i + 1}`);
     const terms = buildTurnKeyterms({
       compiledJd: {
         roleTitle: longTerm,
@@ -629,29 +631,30 @@ describe("buildTurnKeyterms", () => {
       candidate: {
         name: "Priya",
         facts: {
+          location: "Indiranagar, Koramangala, Bengaluru",
           skills: [longTerm],
         },
       },
     });
 
-    assert.equal(terms.length, 50);
+    assert.ok(terms.length <= 12);
     assert.ok(terms.every((t) => t.length > 0 && t.length <= 64));
 
     const clampedOnly = buildTurnKeyterms({
-      compiledJd: { roleTitle: longTerm, keyterms: [] },
-      candidate: { name: "   ", facts: { probeTopic: "  " + "B".repeat(80) + "  " } },
+      compiledJd: { keyterms: [longTerm] },
+      candidate: { name: "  " + "B".repeat(80) + "  " },
     });
     assert.equal(clampedOnly[0].length, 64);
     assert.equal(clampedOnly[1].length, 64);
   });
 
-  it("splits comma- and semicolon-separated locations/skills into separate items (Saaras v4 HTTP 400 regression)", () => {
+  it("splits comma- and semicolon-separated locations/keyterms into separate items (Saaras v4 HTTP 400 regression)", () => {
     for (const sample of SAMPLE_CANDIDATES) {
       const terms = buildTurnKeyterms({
         compiledJd: SAMPLE_COMPILED_JD,
         candidate: sample,
       });
-      assert.ok(terms.length > 0 && terms.length <= 50);
+      assert.ok(terms.length > 0 && terms.length <= 12);
       assert.equal(
         terms.some((t) => /[,;]/.test(t)),
         false,
@@ -678,7 +681,7 @@ describe("buildTurnKeyterms", () => {
     assert.ok(nehaTerms.includes("Bengaluru"));
 
     const semicolonTerms = buildTurnKeyterms({
-      compiledJd: { roleTitle: "Support Lead", keyterms: ["CRM, Dialer; Billing"] },
+      compiledJd: { roleTitle: "Support Lead", keyterms: ["CRM, Dialer; Zoho"] },
       candidate: {
         name: "Vikram Singh",
         facts: {
@@ -691,7 +694,7 @@ describe("buildTurnKeyterms", () => {
       semicolonTerms.some((t) => /[,;]/.test(t)),
       false,
     );
-    for (const expected of ["CRM", "Dialer", "Billing", "BTM Layout", "Bengaluru", "Cold Calling", "Excel", "HubSpot"]) {
+    for (const expected of ["Vikram Singh", "BTM Layout", "Bengaluru", "CRM", "Dialer", "Zoho"]) {
       assert.ok(semicolonTerms.includes(expected), `Missing split keyterm: ${expected}`);
     }
   });

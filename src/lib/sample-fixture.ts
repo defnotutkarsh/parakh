@@ -58,15 +58,10 @@ export const SAMPLE_COMPILED_JD: CompiledJD = {
   stage2Brief:
     "The candidate plays the Inside Sales Associate pitching a 999 rupees per month cloud billing app; the counterpart is a busy café owner who tracks bills in a notebook and feels the price is too high.",
   keyterms: [
-    "Inside Sales",
     "SaaS",
     "SMB",
-    "outbound calling",
     "CRM",
-    "pipeline",
-    "objection handling",
     "Bengaluru",
-    "Mon-Sat",
     "Hinglish",
   ],
   rawJd: SAMPLE_JD_TEXT,

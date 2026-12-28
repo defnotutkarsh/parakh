@@ -1025,16 +1025,10 @@ export function reconcileCandidateCriteria(params: {
   return { flags: keptFlags, probeQuestions: keptProbes };
 }
 
-export const MAX_SAARAS_KEYTERMS = 50;
+export const MAX_SAARAS_KEYTERMS = 12;
 export const MAX_SAARAS_KEYTERM_CHARS = 64;
 
-const COMMON_INDIAN_HIRING_KEYTERMS = [
-  "CTC",
-  "LPA",
-  "notice period",
-  "shift",
-  "on-site",
-] as const;
+const COMMON_INDIAN_HIRING_KEYTERMS = ["CTC", "LPA"] as const;
 
 export interface TurnKeytermInput {
   compiledJd?: {
@@ -1053,26 +1047,18 @@ export interface TurnKeytermInput {
 }
 
 /**
- * Merges JD keyterms, role title, candidate profile tokens, and common Indian hiring
- * vocabulary into a case-insensitively deduped list clamped to Saaras v4 limits
- * (`<= 50` terms, `<= 64` chars each).
+ * Builds a slim, high-signal keyterm list for Saaras v4 (`<= 12` terms, `<= 64` chars)
+ * containing only proper nouns, locations, rare JD terms, and Indian hiring acronyms
+ * (`CTC`, `LPA`) to avoid over-biasing STT on generic words or long phrases.
  */
 export function buildTurnKeyterms(state: TurnKeytermInput): string[] {
   const candidates: Array<string | null | undefined> = [];
 
-  if (Array.isArray(state.compiledJd?.keyterms)) {
-    candidates.push(...state.compiledJd.keyterms);
-  }
-  candidates.push(state.compiledJd?.roleTitle);
   candidates.push(state.candidate?.name);
-
-  const facts = state.candidate?.facts;
-  if (Array.isArray(facts?.skills)) {
-    candidates.push(...facts.skills);
+  candidates.push(state.candidate?.facts?.location);
+  if (Array.isArray(state.compiledJd?.keyterms)) {
+    candidates.push(...state.compiledJd.keyterms.slice(0, 8));
   }
-  candidates.push(facts?.location);
-  candidates.push(facts?.currentOrLastRole);
-  candidates.push(facts?.probeTopic);
   candidates.push(...COMMON_INDIAN_HIRING_KEYTERMS);
 
   const out: string[] = [];

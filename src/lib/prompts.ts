@@ -757,7 +757,7 @@ RULES
   * "roleplay" for client-facing, sales, customer support, collections, hospitality, retail, or account roles.
   * "scenario" for engineering, data, product, operations, finance, QA, or technical troubleshooting roles.
 - Write stage2Brief as a crisp 2-sentence live exercise setup grounded in this JD strictly in third person (state that the candidate plays the hired role and the counterpart is the customer/buyer/caller, plus the realistic friction or problem; NEVER write "You are...").
-- Extract 8 to 20 concise domain keyterms.
+- Extract 3 to 8 high-signal STT keyterms: ONLY rare proper nouns, company/product/tool names, city names, or acronyms that speech-to-text could mishear; exclude common everyday words and generic job-title phrases.
 - Output ONLY valid JSON matching this exact schema, with no markdown fences and no extra commentary:
 {
   "roleTitle": "string",
