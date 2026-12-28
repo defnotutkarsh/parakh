@@ -60,7 +60,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${jakarta.variable} ${inter.variable} ${devanagari.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full bg-[#FAF6F0] text-[#1C1917] font-sans">
+      <body className="min-h-full bg-canvas text-ink font-sans">
         {children}
       </body>
     </html>

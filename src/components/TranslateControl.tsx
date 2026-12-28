@@ -253,10 +253,10 @@ export function TranslateControl({
       <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
         {isShowingTranslation && translatedTarget ? (
           <>
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-[#F2C7B6] bg-[#FDF1EC] px-2.5 py-1.5 text-xs font-medium text-[#9E4220] tracking-normal leading-relaxed whitespace-nowrap">
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-subtle px-2.5 py-1.5 text-xs font-medium text-ink tracking-normal leading-relaxed whitespace-nowrap">
               {isTranslating ? (
                 <Loader2
-                  className="w-3.5 h-3.5 animate-spin text-[#C25934] shrink-0"
+                  className="w-3.5 h-3.5 animate-spin text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
               ) : (
@@ -279,7 +279,7 @@ export function TranslateControl({
                 setSelectedTarget(next);
                 void handleTranslate(next);
               }}
-              className="max-w-[164px] rounded-lg border border-[#E7DDD1] bg-white px-2.5 py-1.5 text-xs text-[#1C1917] tracking-normal leading-relaxed hover:border-[#D4C5B3] focus:outline-none focus:border-[#C25934] cursor-pointer disabled:opacity-60"
+              className="max-w-[164px] rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink tracking-normal leading-relaxed hover:border-line-strong focus:outline-none focus:border-ink cursor-pointer disabled:opacity-60"
             >
               {TRANSLATE_TARGETS.map((code) => (
                 <option key={code} value={code}>
@@ -297,7 +297,7 @@ export function TranslateControl({
                 setError(null);
                 onClear();
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#57534E] tracking-normal leading-relaxed hover:bg-[#F3ECE3] hover:text-[#1C1917] transition-colors cursor-pointer whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white px-2.5 py-1.5 text-xs font-medium text-ink-secondary tracking-normal leading-relaxed hover:bg-subtle hover:text-ink transition-colors cursor-pointer whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
               <span>Original</span>
@@ -313,7 +313,7 @@ export function TranslateControl({
                 onChange={(e) =>
                   setSelectedTarget(e.target.value as SarvamLanguageCode)
                 }
-                className="max-w-[164px] rounded-lg border border-[#E7DDD1] bg-white px-2.5 py-1.5 text-xs text-[#57534E] tracking-normal leading-relaxed hover:border-[#D4C5B3] focus:outline-none focus:border-[#C25934] cursor-pointer disabled:opacity-60"
+                className="max-w-[164px] rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs text-ink-secondary tracking-normal leading-relaxed hover:border-line-strong focus:outline-none focus:border-ink cursor-pointer disabled:opacity-60"
               >
                 {TRANSLATE_TARGETS.map((code) => (
                   <option key={code} value={code}>
@@ -329,16 +329,16 @@ export function TranslateControl({
               onClick={() => {
                 void handleTranslate(effectiveTarget);
               }}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] tracking-normal leading-relaxed hover:bg-[#F3ECE3] transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white px-2.5 py-1.5 text-xs font-medium text-ink tracking-normal leading-relaxed hover:bg-subtle transition-colors cursor-pointer disabled:opacity-60 whitespace-nowrap"
             >
               {isTranslating ? (
                 <Loader2
-                  className="w-3.5 h-3.5 animate-spin text-[#C25934] shrink-0"
+                  className="w-3.5 h-3.5 animate-spin text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
               ) : (
                 <Languages
-                  className="w-3.5 h-3.5 text-[#57534E] shrink-0"
+                  className="w-3.5 h-3.5 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
               )}
@@ -355,7 +355,7 @@ export function TranslateControl({
       </div>
 
       {isShowingTranslation && truncatedNote && (
-        <p className="text-[11px] text-[#78716C] tracking-normal leading-relaxed">
+        <p className="text-[11px] text-ink-muted tracking-normal leading-relaxed">
           {truncatedNote}
         </p>
       )}
@@ -363,14 +363,14 @@ export function TranslateControl({
       {error && (
         <div
           role="alert"
-          className="text-xs text-[#9B2C2C] inline-flex flex-wrap items-center justify-end gap-1.5 leading-relaxed"
+          className="text-xs text-danger-text inline-flex flex-wrap items-center justify-end gap-1.5 leading-relaxed"
         >
           <span>{error.message}</span>
           {error.canUseByok && onOpenByok && (
             <button
               type="button"
               onClick={onOpenByok}
-              className="text-xs font-medium text-[#9E4220] underline underline-offset-2 hover:text-[#A64726] cursor-pointer shrink-0"
+              className="text-xs font-medium text-ink underline underline-offset-2 hover:text-ink-secondary cursor-pointer shrink-0"
             >
               Add API Key
             </button>

@@ -136,11 +136,11 @@ function ProbabilityHistogram({
     .join(", ");
 
   return (
-    <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/60 p-3 space-y-2">
+    <div className="rounded-lg border border-line bg-canvas/60 p-3 space-y-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-xs font-semibold text-[#1C1917]">{label}</span>
-          <span className="font-mono text-xs font-medium text-[#1C1917] tabular-nums">
+          <span className="text-xs font-semibold text-ink">{label}</span>
+          <span className="font-mono text-xs font-medium text-ink tabular-nums">
             {clampPct(scorePct)}/100
           </span>
         </div>
@@ -148,8 +148,8 @@ function ProbabilityHistogram({
           <span
             className={`font-mono text-[11px] tabular-nums rounded-full px-2 py-0.5 border ${
               confPct < 65
-                ? "bg-[#FEF7E7] border-[#F6DC9E] text-[#92400E]"
-                : "bg-[#ECF6F0] border-[#B7DEC8] text-[#165237]"
+                ? "bg-warm-soft border-warm-border text-warm-text"
+                : "bg-success-soft border-success-border text-success-text"
             }`}
           >
             conf {confPct}%
@@ -193,13 +193,13 @@ function ProbabilityHistogram({
           })}
         </svg>
 
-        <div className="min-w-0 flex-1 text-right font-mono text-[11px] text-[#57534E] tabular-nums space-y-0.5">
+        <div className="min-w-0 flex-1 text-right font-mono text-[11px] text-ink-secondary tabular-nums space-y-0.5">
           <div>
             {peakIndex >= 0
               ? `Peak bin ${peakIndex + 1}/5 · ${peakPct}%`
               : "No distribution"}
           </div>
-          <div className="text-[10px] text-[#78716C] truncate">
+          <div className="text-[10px] text-ink-muted truncate">
             [{safeBins.map((p) => `${Math.round(p * 100)}%`).join(" · ")}]
           </div>
         </div>
@@ -438,31 +438,31 @@ function JudgeInspectorDrawerPanel({
       code: "STT",
       service: "Saaras v4",
       ms: liveLatency?.saarasMs,
-      color: "bg-[#B45309]",
+      color: "bg-warm",
     },
     {
       code: "PRISM",
       service: "Sarvam Prism",
       ms: liveLatency?.prismMs,
-      color: "bg-[#C25934]",
+      color: "bg-brand",
     },
     {
       code: "105B",
       service: "Sarvam 105B",
       ms: liveLatency?.llmMs,
-      color: "bg-[#1C1917]",
+      color: "bg-ink",
     },
     {
       code: "TTS",
       service: "Bulbul v4 Flash",
       ms: liveLatency?.bulbulMs,
-      color: "bg-[#1F6E4A]",
+      color: "bg-success",
     },
     {
       code: "TR",
       service: "Mayura v1",
       ms: liveLatency?.translateMs,
-      color: "bg-[#57534E]",
+      color: "bg-ink-secondary",
     },
   ];
 
@@ -530,7 +530,7 @@ function JudgeInspectorDrawerPanel({
       <div
         aria-hidden="true"
         onClick={onClose}
-        className="fixed inset-0 bg-[#1C1917]/30 backdrop-blur-[1px] transition-opacity duration-200 ease-out opacity-100 starting:opacity-0 motion-reduce:transition-none"
+        className="fixed inset-0 bg-ink/30 backdrop-blur-[1px] transition-opacity duration-200 ease-out opacity-100 starting:opacity-0 motion-reduce:transition-none"
       />
 
       {/* Slide-Over Panel */}
@@ -538,24 +538,24 @@ function JudgeInspectorDrawerPanel({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="relative z-10 w-full max-w-md bg-white shadow-[var(--shadow-popover)] border-l border-[#E7DDD1] flex flex-col h-full overflow-x-hidden transition-all duration-200 ease-out translate-x-0 opacity-100 starting:translate-x-full starting:opacity-0 motion-reduce:transition-none"
+        className="relative z-10 w-full max-w-md bg-white shadow-[var(--shadow-popover)] border-l border-line flex flex-col h-full overflow-x-hidden transition-all duration-200 ease-out translate-x-0 opacity-100 starting:translate-x-full starting:opacity-0 motion-reduce:transition-none"
       >
         {/* Drawer Header */}
-        <header className="shrink-0 px-5 py-4 border-b border-[#E7DDD1] bg-white flex items-start justify-between gap-3">
+        <header className="shrink-0 px-5 py-4 border-b border-line bg-white flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
               <Activity
-                className="w-4 h-4 text-[#C25934] shrink-0"
+                className="w-4 h-4 text-ink-secondary shrink-0"
                 aria-hidden="true"
               />
               <h2
                 id={titleId}
-                className="font-display text-lg font-bold tracking-[-0.02em] text-[#1C1917]"
+                className="font-display text-lg font-bold tracking-[-0.02em] text-ink"
               >
                 AI Inspector & API Key
               </h2>
             </div>
-            <p className="mt-0.5 text-xs text-[#57534E] leading-relaxed">
+            <p className="mt-0.5 text-xs text-ink-secondary leading-relaxed">
               Sarvam AI 6-API telemetry, Prism signals, and memory-only BYOK.
             </p>
           </div>
@@ -564,26 +564,26 @@ function JudgeInspectorDrawerPanel({
             type="button"
             onClick={onClose}
             aria-label="Close AI Inspector"
-            className="p-2 rounded-lg text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer shrink-0"
+            className="p-2 rounded-lg text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />
           </button>
         </header>
 
         {/* Scrollable Telemetry Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-5 bg-[#FAF6F0]/50">
+        <div className="flex-1 min-h-0 overflow-y-auto px-5 py-5 space-y-5 bg-canvas/50">
           {/* SECTION A — Bring Your Own Sarvam API Key (Memory-Only) + Live /api/health */}
           <section
             aria-label="Sarvam API key and server health"
-            className="rounded-xl bg-white border border-[#E7DDD1] p-4 shadow-[var(--shadow-card)] space-y-4"
+            className="rounded-xl bg-white border border-line p-4 shadow-[var(--shadow-card)] space-y-4"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <KeyRound
-                  className="w-4 h-4 text-[#C25934] shrink-0"
+                  className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
-                <h3 className="text-sm font-semibold text-[#1C1917]">
+                <h3 className="text-sm font-semibold text-ink">
                   Bring Your Own Sarvam API Key
                 </h3>
               </div>
@@ -591,14 +591,14 @@ function JudgeInspectorDrawerPanel({
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium tabular-nums ${
                   byokActive
-                    ? "bg-[#ECF6F0] border-[#B7DEC8] text-[#165237]"
-                    : "bg-[#F3ECE3] border-[#E7DDD1] text-[#57534E]"
+                    ? "bg-success-soft border-success-border text-success-text"
+                    : "bg-subtle border-line text-ink-secondary"
                 }`}
               >
                 <span
                   aria-hidden="true"
                   className={`w-1.5 h-1.5 rounded-full ${
-                    byokActive ? "bg-[#1F6E4A]" : "bg-[#78716C]"
+                    byokActive ? "bg-success" : "bg-ink-muted"
                   }`}
                 />
                 <span>
@@ -631,13 +631,13 @@ function JudgeInspectorDrawerPanel({
                   placeholder="Paste your Sarvam API key (sk_...)"
                   autoComplete="off"
                   spellCheck={false}
-                  className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/50 focus:bg-white pl-3 pr-10 py-2.5 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934] focus:ring-2 focus:ring-[#C25934]/15 transition-colors"
+                  className="w-full rounded-lg border border-line-strong bg-canvas/50 focus:bg-white pl-3 pr-10 py-2.5 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink focus:ring-2 focus:ring-ink/15 transition-colors"
                 />
                 <button
                   type="button"
                   onClick={() => setRevealed((v) => !v)}
                   aria-label={revealed ? "Hide API key" : "Show API key"}
-                  className="absolute right-2.5 p-1 rounded-md text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+                  className="absolute right-2.5 p-1 rounded-md text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer"
                 >
                   {revealed ? (
                     <EyeOff className="w-4 h-4" aria-hidden="true" />
@@ -651,7 +651,7 @@ function JudgeInspectorDrawerPanel({
                 <button
                   type="submit"
                   disabled={!draftKey.trim()}
-                  className="rounded-lg bg-[#C25934] hover:bg-[#A64726] disabled:bg-[#E7DDD1] disabled:text-[#78716C] px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="rounded-lg bg-action hover:bg-action-hover disabled:bg-line disabled:text-ink-muted px-4 py-2 text-xs font-semibold text-white transition-colors cursor-pointer disabled:cursor-not-allowed"
                 >
                   Save Key
                 </button>
@@ -659,51 +659,51 @@ function JudgeInspectorDrawerPanel({
                   type="button"
                   disabled={!byokActive && !draftKey}
                   onClick={handleClearKey}
-                  className="rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-[#1C1917] transition-colors cursor-pointer disabled:cursor-not-allowed"
+                  className="rounded-lg border border-line-strong bg-white hover:bg-subtle disabled:opacity-50 px-3.5 py-2 text-xs font-medium text-ink transition-colors cursor-pointer disabled:cursor-not-allowed"
                 >
                   Clear Key
                 </button>
                 {keyStatusNote && (
-                  <span className="text-xs font-medium text-[#165237]">
+                  <span className="text-xs font-medium text-success-text">
                     {keyStatusNote}
                   </span>
                 )}
               </div>
             </form>
 
-            <p className="text-xs text-[#57534E] leading-relaxed">
+            <p className="text-xs text-ink-secondary leading-relaxed">
               Stored in browser tab memory only — never written to localStorage
               and cleared on refresh.
             </p>
 
             {/* Live GET /api/health & Model Inventory */}
-            <div className="pt-3.5 border-t border-[#E7DDD1] space-y-2.5">
+            <div className="pt-3.5 border-t border-line space-y-2.5">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1.5 min-w-0">
                   <Cpu
-                    className="w-3.5 h-3.5 text-[#57534E] shrink-0"
+                    className="w-3.5 h-3.5 text-ink-secondary shrink-0"
                     aria-hidden="true"
                   />
-                  <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-[#57534E]">
+                  <span className="font-mono text-[11px] uppercase tracking-[0.06em] text-ink-secondary">
                     Server Health & Models
                   </span>
                 </div>
 
                 <div className="flex items-center gap-2 shrink-0">
                   {isLoadingHealth ? (
-                    <span className="font-mono text-[11px] text-[#78716C]">
+                    <span className="font-mono text-[11px] text-ink-muted">
                       Checking…
                     </span>
                   ) : healthData?.status === "ok" ? (
-                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-[#165237]">
+                    <span className="inline-flex items-center gap-1 font-mono text-[11px] text-success-text">
                       <CheckCircle2
-                        className="w-3 h-3 text-[#1F6E4A]"
+                        className="w-3 h-3 text-success"
                         aria-hidden="true"
                       />
                       <span>/api/health ok</span>
                     </span>
                   ) : (
-                    <span className="font-mono text-[11px] text-[#9B2C2C]">
+                    <span className="font-mono text-[11px] text-danger-text">
                       Unavailable
                     </span>
                   )}
@@ -712,7 +712,7 @@ function JudgeInspectorDrawerPanel({
                     type="button"
                     onClick={() => setHealthNonce((n) => n + 1)}
                     aria-label="Refresh server health"
-                    className="p-1 rounded-md text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+                    className="p-1 rounded-md text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer"
                   >
                     <RefreshCw
                       className={`w-3.5 h-3.5 ${isLoadingHealth ? "animate-spin" : ""}`}
@@ -725,7 +725,7 @@ function JudgeInspectorDrawerPanel({
               {healthError && (
                 <div
                   role="alert"
-                  className="rounded-lg border border-[#F5C2C2] bg-[#FDF0F0] px-3 py-2 font-mono text-[11px] text-[#9B2C2C]"
+                  className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 font-mono text-[11px] text-danger-text"
                 >
                   {healthError}
                 </div>
@@ -737,8 +737,8 @@ function JudgeInspectorDrawerPanel({
                     <span
                       className={`rounded-md border px-2 py-0.5 ${
                         healthData.sarvamKeyConfigured
-                          ? "bg-[#ECF6F0] border-[#B7DEC8] text-[#165237]"
-                          : "bg-[#FEF7E7] border-[#F6DC9E] text-[#92400E]"
+                          ? "bg-success-soft border-success-border text-success-text"
+                          : "bg-warm-soft border-warm-border text-warm-text"
                       }`}
                     >
                       serverKey:{healthData.sarvamKeyConfigured ? "yes" : "no"}
@@ -746,18 +746,18 @@ function JudgeInspectorDrawerPanel({
                     <span
                       className={`rounded-md border px-2 py-0.5 ${
                         healthData.byokProvided
-                          ? "bg-[#FDF1EC] border-[#F2C7B6] text-[#9E4220]"
-                          : "bg-[#F3ECE3] border-[#E7DDD1] text-[#57534E]"
+                          ? "bg-subtle border-line-strong text-ink"
+                          : "bg-subtle border-line text-ink-secondary"
                       }`}
                     >
                       byokHeader:{healthData.byokProvided ? "sent" : "none"}
                     </span>
-                    <span className="rounded-md border border-[#E7DDD1] bg-[#FAF6F0] px-2 py-0.5 text-[#57534E] tabular-nums">
+                    <span className="rounded-md border border-line bg-canvas px-2 py-0.5 text-ink-secondary tabular-nums">
                       maxUpload:{formatUploadLimitMb(healthData.limits.maxUploadBytes)}
                     </span>
                   </div>
 
-                  <dl className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 divide-y divide-[#E7DDD1] font-mono text-[11px]">
+                  <dl className="rounded-lg border border-line bg-canvas/70 divide-y divide-line font-mono text-[11px]">
                     {modelRows.map((row) => {
                       const parenIdx = row.value.indexOf(" (");
                       const modelName =
@@ -769,15 +769,15 @@ function JudgeInspectorDrawerPanel({
                           key={row.key}
                           className="px-3 py-2 flex items-start justify-between gap-3"
                         >
-                          <dt className="text-[#78716C] shrink-0 pt-px">
+                          <dt className="text-ink-muted shrink-0 pt-px">
                             {row.label}
                           </dt>
                           <dd className="text-right min-w-0 flex-1 flex flex-col items-end">
-                            <span className="text-[#1C1917] break-words">
+                            <span className="text-ink break-words">
                               {modelName}
                             </span>
                             {endpointNote && (
-                              <span className="text-[10px] text-[#78716C] break-words">
+                              <span className="text-[10px] text-ink-muted break-words">
                                 {endpointNote}
                               </span>
                             )}
@@ -794,19 +794,19 @@ function JudgeInspectorDrawerPanel({
           {/* SECTION B — Live 6-API Pipeline Latency Waterfall */}
           <section
             aria-label="Live 6-API pipeline latency waterfall"
-            className="rounded-xl bg-white border border-[#E7DDD1] p-4 shadow-[var(--shadow-card)] space-y-3.5"
+            className="rounded-xl bg-white border border-line p-4 shadow-[var(--shadow-card)] space-y-3.5"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <Activity
-                  className="w-4 h-4 text-[#C25934] shrink-0"
+                  className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
-                <h3 className="text-sm font-semibold text-[#1C1917]">
+                <h3 className="text-sm font-semibold text-ink">
                   6-API Pipeline Latency
                 </h3>
               </div>
-              <span className="font-mono text-[11px] tabular-nums text-[#57534E]">
+              <span className="font-mono text-[11px] tabular-nums text-ink-secondary">
                 {measuredStages.length}/6 measured
                 {totalMeasuredMs > 0 ? ` · ${Math.round(totalMeasuredMs)} ms` : ""}
               </span>
@@ -814,7 +814,7 @@ function JudgeInspectorDrawerPanel({
 
             {/* Proportional stacked bar (measured stages only) */}
             <div
-              className="h-2 w-full rounded-full bg-[#F3ECE3] overflow-hidden flex gap-px"
+              className="h-2 w-full rounded-full bg-subtle overflow-hidden flex gap-px"
               role="img"
               aria-label={
                 totalMeasuredMs > 0
@@ -861,25 +861,25 @@ function JudgeInspectorDrawerPanel({
                             isMeasured ? "opacity-100" : "opacity-30"
                           }`}
                         />
-                        <span className="font-medium text-[#1C1917]">
+                        <span className="font-medium text-ink">
                           {stage.code}
                         </span>
-                        <span className="text-[11px] text-[#78716C] truncate">
+                        <span className="text-[11px] text-ink-muted truncate">
                           {stage.service}
                         </span>
                       </dt>
                       <dd
                         className={`tabular-nums shrink-0 text-[11px] ${
                           isMeasured
-                            ? "font-medium text-[#1C1917]"
-                            : "text-[#78716C]"
+                            ? "font-medium text-ink"
+                            : "text-ink-muted"
                         }`}
                       >
                         {isMeasured ? `${Math.round(stage.ms!)} ms` : "Not run yet"}
                       </dd>
                     </div>
 
-                    <div className="h-1.5 w-full rounded-full bg-[#F3ECE3] overflow-hidden">
+                    <div className="h-1.5 w-full rounded-full bg-subtle overflow-hidden">
                       {isMeasured && (
                         <div
                           className={`h-full rounded-full ${stage.color}`}
@@ -893,13 +893,13 @@ function JudgeInspectorDrawerPanel({
             </dl>
 
             {/* 105B KV Cache % + Active Internal Bulbul Speaker */}
-            <div className="pt-3 border-t border-[#E7DDD1] grid grid-cols-1 gap-2.5">
-              <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 px-3 py-2.5 flex items-center justify-between gap-3">
+            <div className="pt-3 border-t border-line grid grid-cols-1 gap-2.5">
+              <div className="rounded-lg border border-line bg-canvas/70 px-3 py-2.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
-                  <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-[#78716C]">
+                  <div className="font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
                     105B KV CACHE %
                   </div>
-                  <div className="text-[11px] text-[#57534E] mt-0.5">
+                  <div className="text-[11px] text-ink-secondary mt-0.5">
                     {hasKvCacheStats
                       ? `${cachedTokens.toLocaleString()} / ${promptTokens!.toLocaleString()} prompt tokens cached`
                       : "Prefix cache telemetry appears after 105B turn"}
@@ -908,29 +908,29 @@ function JudgeInspectorDrawerPanel({
                 <span
                   className={`font-mono text-xs tabular-nums shrink-0 rounded-md border px-2 py-1 ${
                     kvCachePct !== null
-                      ? "bg-[#ECF6F0] border-[#B7DEC8] text-[#165237] font-medium"
-                      : "bg-white border-[#E7DDD1] text-[#78716C]"
+                      ? "bg-success-soft border-success-border text-success-text font-medium"
+                      : "bg-white border-line text-ink-muted"
                   }`}
                 >
                   {kvCachePct !== null ? `${kvCachePct}%` : "Not run yet"}
                 </span>
               </div>
 
-              <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 px-3 py-2.5 space-y-1">
+              <div className="rounded-lg border border-line bg-canvas/70 px-3 py-2.5 space-y-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[#78716C]">
+                  <span className="inline-flex items-center gap-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-ink-muted">
                     <Volume2 className="w-3 h-3" aria-hidden="true" />
                     <span>Active Bulbul Speaker</span>
                   </span>
-                  <span className="font-mono text-[11px] text-[#57534E]">
+                  <span className="font-mono text-[11px] text-ink-secondary">
                     {preset.ttsLanguageCode}
                   </span>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <span className="text-xs font-medium text-[#1C1917]">
+                  <span className="text-xs font-medium text-ink">
                     {resolvedSpeakerLabel}
                   </span>
-                  <code className="font-mono text-[11px] rounded bg-white border border-[#E7DDD1] px-2 py-0.5 text-[#9E4220] break-all">
+                  <code className="font-mono text-[11px] rounded bg-white border border-line px-2 py-0.5 text-ink break-all">
                     {resolvedSpeakerId}
                   </code>
                 </div>
@@ -941,15 +941,15 @@ function JudgeInspectorDrawerPanel({
           {/* SECTION C — Live Sarvam Prism Gate Signals */}
           <section
             aria-label="Live Sarvam Prism gate signals"
-            className="rounded-xl bg-white border border-[#E7DDD1] p-4 shadow-[var(--shadow-card)] space-y-3"
+            className="rounded-xl bg-white border border-line p-4 shadow-[var(--shadow-card)] space-y-3"
           >
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <ShieldCheck
-                  className="w-4 h-4 text-[#C25934] shrink-0"
+                  className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
-                <h3 className="text-sm font-semibold text-[#1C1917]">
+                <h3 className="text-sm font-semibold text-ink">
                   Sarvam Prism Gate Signals
                 </h3>
               </div>
@@ -957,10 +957,10 @@ function JudgeInspectorDrawerPanel({
                 <span
                   className={`font-mono text-[11px] rounded-full border px-2.5 py-0.5 ${
                     prismGate.stageRoute === "start_stage2"
-                      ? "bg-[#FDF1EC] border-[#F2C7B6] text-[#9E4220]"
+                      ? "bg-subtle border-line-strong text-ink"
                       : prismGate.stageRoute === "wrap_up"
-                        ? "bg-[#ECF6F0] border-[#B7DEC8] text-[#165237]"
-                        : "bg-[#F3ECE3] border-[#E7DDD1] text-[#57534E]"
+                        ? "bg-success-soft border-success-border text-success-text"
+                        : "bg-subtle border-line text-ink-secondary"
                   }`}
                 >
                   {prismGate.stageRoute}
@@ -969,35 +969,35 @@ function JudgeInspectorDrawerPanel({
             </div>
 
             {!prismGate ? (
-              <div className="rounded-lg border border-dashed border-[#D4C5B3] bg-[#FAF6F0]/60 px-3.5 py-4 text-xs text-[#57534E] font-mono">
+              <div className="rounded-lg border border-dashed border-line-strong bg-canvas/60 px-3.5 py-4 text-xs text-ink-secondary font-mono">
                 Waiting for first call turn
               </div>
             ) : (
               <div className="space-y-3">
                 <div className="grid grid-cols-3 gap-2 font-mono">
-                  <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 p-2.5">
-                    <div className="text-[10px] uppercase text-[#78716C]">
+                  <div className="rounded-lg border border-line bg-canvas/70 p-2.5">
+                    <div className="text-[10px] uppercase text-ink-muted">
                       Ready
                     </div>
-                    <div className="mt-0.5 text-sm font-semibold text-[#1C1917] tabular-nums">
+                    <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
                       {clampPct(prismGate.readyScore * 100)}%
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 p-2.5">
-                    <div className="text-[10px] uppercase text-[#78716C]">
+                  <div className="rounded-lg border border-line bg-canvas/70 p-2.5">
+                    <div className="text-[10px] uppercase text-ink-muted">
                       Clarity
                     </div>
-                    <div className="mt-0.5 text-sm font-semibold text-[#1C1917] tabular-nums">
+                    <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
                       {clampPct(prismGate.answerClarityPct)}%
                     </div>
                   </div>
 
-                  <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 p-2.5">
-                    <div className="text-[10px] uppercase text-[#78716C]">
+                  <div className="rounded-lg border border-line bg-canvas/70 p-2.5">
+                    <div className="text-[10px] uppercase text-ink-muted">
                       Conf
                     </div>
-                    <div className="mt-0.5 text-sm font-semibold text-[#1C1917] tabular-nums">
+                    <div className="mt-0.5 text-sm font-semibold text-ink tabular-nums">
                       {clampPct(prismGate.confidence * 100)}%
                     </div>
                   </div>
@@ -1006,7 +1006,7 @@ function JudgeInspectorDrawerPanel({
                 {/* Guardrail Alert Chips */}
                 <div className="flex flex-wrap items-center gap-1.5 font-mono text-[11px]">
                   {prismGate.offTopic && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#F6DC9E] bg-[#FEF7E7] px-2.5 py-0.5 text-[#92400E]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-warm-border bg-warm-soft px-2.5 py-0.5 text-warm-text">
                       <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                       <span>
                         offTopic ({clampPct(prismGate.offTopicScore * 100)}%)
@@ -1015,7 +1015,7 @@ function JudgeInspectorDrawerPanel({
                   )}
 
                   {prismGate.resumeContradiction && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#F6DC9E] bg-[#FEF7E7] px-2.5 py-0.5 text-[#92400E]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-warm-border bg-warm-soft px-2.5 py-0.5 text-warm-text">
                       <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                       <span>
                         resumeContradiction
@@ -1027,7 +1027,7 @@ function JudgeInspectorDrawerPanel({
                   )}
 
                   {prismGate.promptInjection && (
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#F5C2C2] bg-[#FDF0F0] px-2.5 py-0.5 text-[#9B2C2C]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-danger-border bg-danger-soft px-2.5 py-0.5 text-danger-text">
                       <AlertTriangle className="w-3 h-3" aria-hidden="true" />
                       <span>
                         promptInjection
@@ -1041,7 +1041,7 @@ function JudgeInspectorDrawerPanel({
                   {!prismGate.offTopic &&
                     !prismGate.resumeContradiction &&
                     !prismGate.promptInjection && (
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#B7DEC8] bg-[#ECF6F0] px-2.5 py-0.5 text-[#165237]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-0.5 text-success-text">
                         <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
                         <span>Guardrails clear</span>
                       </span>
@@ -1050,12 +1050,12 @@ function JudgeInspectorDrawerPanel({
 
                 {prismGate.routeProbabilities &&
                   Object.keys(prismGate.routeProbabilities).length > 0 && (
-                    <div className="pt-2 border-t border-[#E7DDD1] flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-[#57534E] tabular-nums">
+                    <div className="pt-2 border-t border-line flex flex-wrap items-center gap-1.5 font-mono text-[10.5px] text-ink-secondary tabular-nums">
                       {Object.entries(prismGate.routeProbabilities).map(
                         ([route, prob]) => (
                           <span
                             key={route}
-                            className="rounded bg-[#FAF6F0] border border-[#E7DDD1] px-2 py-0.5"
+                            className="rounded bg-canvas border border-line px-2 py-0.5"
                           >
                             {route}: {clampPct(prob * 100)}%
                           </span>
@@ -1070,20 +1070,20 @@ function JudgeInspectorDrawerPanel({
           {/* SECTION D — Prism Calibrated Confidence & 5-Bin Probability Histograms */}
           <section
             aria-label="Prism calibrated score distributions"
-            className="rounded-xl bg-white border border-[#E7DDD1] p-4 shadow-[var(--shadow-card)] space-y-3"
+            className="rounded-xl bg-white border border-line p-4 shadow-[var(--shadow-card)] space-y-3"
           >
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
                 <BarChart3
-                  className="w-4 h-4 text-[#C25934] shrink-0"
+                  className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
-                <h3 className="text-sm font-semibold text-[#1C1917]">
+                <h3 className="text-sm font-semibold text-ink">
                   Prism Calibrated Distributions
                 </h3>
               </div>
               {scorecard && (
-                <span className="font-mono text-[11px] text-[#57534E]">
+                <span className="font-mono text-[11px] text-ink-secondary">
                   {candidateName ? `${candidateName} · ` : ""}
                   {scorecard.verdict}
                 </span>
@@ -1091,11 +1091,11 @@ function JudgeInspectorDrawerPanel({
             </div>
 
             {!scorecard || !hasProbabilities || !probs ? (
-              <div className="rounded-lg border border-dashed border-[#D4C5B3] bg-[#FAF6F0]/60 px-3.5 py-4 text-xs text-[#57534E] font-mono">
+              <div className="rounded-lg border border-dashed border-line-strong bg-canvas/60 px-3.5 py-4 text-xs text-ink-secondary font-mono">
                 Complete a call to inspect calibrated score distributions
               </div>
             ) : allBinsZero && scorecard.shortCallGuardTriggered ? (
-              <div className="rounded-lg border border-[#F6DC9E] bg-[#FEF7E7] px-3.5 py-3 text-xs text-[#92400E] leading-relaxed">
+              <div className="rounded-lg border border-warm-border bg-warm-soft px-3.5 py-3 text-xs text-warm-text leading-relaxed">
                 Short-call guard triggered ({scorecard.candidateTurns ?? 0}/2
                 answers) — complete a call to inspect calibrated score
                 distributions.
@@ -1130,37 +1130,37 @@ function JudgeInspectorDrawerPanel({
           {/* SECTION E — Outbound PSTN (BYOK · Preview, strictly memory-only) */}
           <section
             aria-label="Outbound PSTN BYOK Preview"
-            className="rounded-xl bg-white border border-[#E7DDD1] shadow-[var(--shadow-card)] overflow-hidden"
+            className="rounded-xl bg-white border border-line shadow-[var(--shadow-card)] overflow-hidden"
           >
             <button
               type="button"
               aria-expanded={pstnExpanded}
               onClick={() => setPstnExpanded((v) => !v)}
-              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#FAF6F0]/70 transition-colors cursor-pointer"
+              className="w-full px-4 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-canvas/70 transition-colors cursor-pointer"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <PhoneCall
-                  className="w-4 h-4 text-[#C25934] shrink-0"
+                  className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
-                <span className="text-sm font-semibold text-[#1C1917] truncate">
+                <span className="text-sm font-semibold text-ink truncate">
                   Outbound PSTN (BYOK · Preview)
                 </span>
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 {hasPstnCredentials && (
-                  <span className="inline-flex items-center rounded-full border border-[#B7DEC8] bg-[#ECF6F0] px-2 py-0.5 text-[10px] font-medium text-[#165237]">
+                  <span className="inline-flex items-center rounded-full border border-success-border bg-success-soft px-2 py-0.5 text-[10px] font-medium text-success-text">
                     In memory
                   </span>
                 )}
                 {pstnExpanded ? (
                   <ChevronDown
-                    className="w-4 h-4 text-[#78716C]"
+                    className="w-4 h-4 text-ink-muted"
                     aria-hidden="true"
                   />
                 ) : (
                   <ChevronRight
-                    className="w-4 h-4 text-[#78716C]"
+                    className="w-4 h-4 text-ink-muted"
                     aria-hidden="true"
                   />
                 )}
@@ -1168,29 +1168,29 @@ function JudgeInspectorDrawerPanel({
             </button>
 
             {pstnExpanded && (
-              <div className="px-4 pb-4 pt-3 border-t border-[#E7DDD1] space-y-3.5">
-                <p className="rounded-lg border border-[#F6DC9E] bg-[#FEF7E7] px-3 py-2 text-xs text-[#92400E] leading-relaxed">
+              <div className="px-4 pb-4 pt-3 border-t border-line space-y-3.5">
+                <p className="rounded-lg border border-warm-border bg-warm-soft px-3 py-2 text-xs text-warm-text leading-relaxed">
                   BYOK preview — live PSTN audio requires an external WSS media
                   bridge; browser calls stay 100% serverless on Vercel.
                 </p>
 
                 {/* Target Candidate Summary */}
-                <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0]/70 px-3 py-2 space-y-0.5 text-xs">
+                <div className="rounded-lg border border-line bg-canvas/70 px-3 py-2 space-y-0.5 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[#78716C]">Target applicant</span>
-                    <span className="font-medium text-[#1C1917] truncate">
+                    <span className="text-ink-muted">Target applicant</span>
+                    <span className="font-medium text-ink truncate">
                       {candidateName || "None selected"}
                     </span>
                   </div>
                   <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-                    <span className="font-sans text-xs text-[#78716C]">
+                    <span className="font-sans text-xs text-ink-muted">
                       Phone
                     </span>
                     <span
                       className={
                         hasValidCandidatePhone
-                          ? "text-[#1C1917]"
-                          : "text-[#9B2C2C]"
+                          ? "text-ink"
+                          : "text-danger-text"
                       }
                     >
                       {normalizedCandidatePhone || "Missing candidate phone"}
@@ -1200,13 +1200,13 @@ function JudgeInspectorDrawerPanel({
 
                 {/* Provider Toggle */}
                 <div className="space-y-1.5">
-                  <span className="block text-xs font-medium text-[#57534E]">
+                  <span className="block text-xs font-medium text-ink-secondary">
                     Telephony Provider
                   </span>
                   <div
                     role="group"
                     aria-label="Telephony provider"
-                    className="grid grid-cols-2 rounded-lg border border-[#D4C5B3] bg-[#FAF6F0] p-0.5"
+                    className="grid grid-cols-2 rounded-lg border border-line-strong bg-canvas p-0.5"
                   >
                     {(["plivo", "twilio"] as readonly TelephonyProvider[]).map(
                       (prov) => {
@@ -1219,8 +1219,8 @@ function JudgeInspectorDrawerPanel({
                             onClick={() => updatePstnField("provider", prov)}
                             className={`rounded-md py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                               active
-                                ? "bg-white text-[#1C1917] shadow-xs"
-                                : "text-[#57534E] hover:text-[#1C1917]"
+                                ? "bg-white text-ink shadow-xs"
+                                : "text-ink-secondary hover:text-ink"
                             }`}
                           >
                             {prov === "plivo" ? "Plivo" : "Twilio"}
@@ -1236,7 +1236,7 @@ function JudgeInspectorDrawerPanel({
                   <div className="space-y-1">
                     <label
                       htmlFor={pstnIdInputId}
-                      className="block text-xs font-medium text-[#57534E]"
+                      className="block text-xs font-medium text-ink-secondary"
                     >
                       {telephonyConfig.provider === "plivo"
                         ? "Auth ID (Plivo)"
@@ -1256,14 +1256,14 @@ function JudgeInspectorDrawerPanel({
                       }
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                      className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor={pstnTokenInputId}
-                      className="block text-xs font-medium text-[#57534E]"
+                      className="block text-xs font-medium text-ink-secondary"
                     >
                       Auth Token
                     </label>
@@ -1278,7 +1278,7 @@ function JudgeInspectorDrawerPanel({
                         placeholder="Tab-memory only (not saved to storage)"
                         autoComplete="off"
                         spellCheck={false}
-                        className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white pl-3 pr-9 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                        className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white pl-3 pr-9 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
                       />
                       <button
                         type="button"
@@ -1288,7 +1288,7 @@ function JudgeInspectorDrawerPanel({
                             ? "Hide Auth Token"
                             : "Show Auth Token"
                         }
-                        className="absolute right-2 p-1 rounded-md text-[#78716C] hover:text-[#1C1917] transition-colors cursor-pointer"
+                        className="absolute right-2 p-1 rounded-md text-ink-muted hover:text-ink transition-colors cursor-pointer"
                       >
                         {pstnTokenRevealed ? (
                           <EyeOff className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1302,7 +1302,7 @@ function JudgeInspectorDrawerPanel({
                   <div className="space-y-1">
                     <label
                       htmlFor={pstnFromInputId}
-                      className="block text-xs font-medium text-[#57534E]"
+                      className="block text-xs font-medium text-ink-secondary"
                     >
                       Caller ID (E.164)
                     </label>
@@ -1316,14 +1316,14 @@ function JudgeInspectorDrawerPanel({
                       placeholder="+918045678900"
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                      className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
                     />
                   </div>
 
                   <div className="space-y-1">
                     <label
                       htmlFor={pstnWssInputId}
-                      className="block text-xs font-medium text-[#57534E]"
+                      className="block text-xs font-medium text-ink-secondary"
                     >
                       Media Bridge WSS URL (wss://...)
                     </label>
@@ -1337,7 +1337,7 @@ function JudgeInspectorDrawerPanel({
                       placeholder="wss://bridge.example.com/parakh-stream"
                       autoComplete="off"
                       spellCheck={false}
-                      className="w-full rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/40 focus:bg-white px-3 py-2 font-mono text-xs text-[#1C1917] placeholder:text-[#78716C] focus:outline-none focus:border-[#C25934]"
+                      className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
                     />
                   </div>
                 </div>
@@ -1350,7 +1350,7 @@ function JudgeInspectorDrawerPanel({
                     onClick={() => {
                       void handleRunTelephonyDial(true);
                     }}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#C25934] hover:bg-[#A64726] disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-action hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
                   >
                     {pstnBusyMode === "dry" && (
                       <Loader2
@@ -1373,7 +1373,7 @@ function JudgeInspectorDrawerPanel({
                       onClick={() => {
                         void handleRunTelephonyDial(false);
                       }}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium text-[#1C1917] transition-colors cursor-pointer"
+                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium text-ink transition-colors cursor-pointer"
                     >
                       {pstnBusyMode === "live" && (
                         <Loader2
@@ -1388,7 +1388,7 @@ function JudgeInspectorDrawerPanel({
                       <button
                         type="button"
                         onClick={handleClearPstn}
-                        className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0] hover:bg-[#F3ECE3] px-3 py-2 text-xs font-medium text-[#57534E] hover:text-[#1C1917] transition-colors cursor-pointer shrink-0"
+                        className="rounded-lg border border-line bg-canvas hover:bg-subtle px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer shrink-0"
                       >
                         Clear
                       </button>
@@ -1397,10 +1397,10 @@ function JudgeInspectorDrawerPanel({
                 </div>
 
                 {!hasValidFromNumber || !hasValidStreamUrl || !hasValidCandidatePhone ? (
-                  <p className="text-[11px] text-[#78716C] leading-relaxed">
+                  <p className="text-[11px] text-ink-muted leading-relaxed">
                     Dry run needs a valid E.164 Caller ID (
-                    <span className="font-mono text-[#57534E]">+...</span>), a{" "}
-                    <span className="font-mono text-[#57534E]">wss://</span>{" "}
+                    <span className="font-mono text-ink-secondary">+...</span>), a{" "}
+                    <span className="font-mono text-ink-secondary">wss://</span>{" "}
                     bridge URL, and a candidate phone number (₹0 spend, no
                     credentials required). Live dialing also requires your Auth
                     ID and Auth Token.
@@ -1410,18 +1410,18 @@ function JudgeInspectorDrawerPanel({
                 {pstnError && (
                   <div
                     role="alert"
-                    className="rounded-lg border border-[#F5C2C2] bg-[#FDF0F0] px-3 py-2 text-xs text-[#9B2C2C] leading-relaxed break-words"
+                    className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-text leading-relaxed break-words"
                   >
                     {pstnError}
                   </div>
                 )}
 
                 {pstnResult && (
-                  <div className="rounded-lg border border-[#B7DEC8] bg-[#ECF6F0]/60 p-3 space-y-2">
+                  <div className="rounded-lg border border-success-border bg-success-soft/60 p-3 space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#165237]">
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-success-text">
                         <CheckCircle2
-                          className="w-3.5 h-3.5 text-[#1F6E4A] shrink-0"
+                          className="w-3.5 h-3.5 text-success shrink-0"
                           aria-hidden="true"
                         />
                         <span>
@@ -1436,7 +1436,7 @@ function JudgeInspectorDrawerPanel({
                         onClick={() => {
                           void handleCopyXml();
                         }}
-                        className="inline-flex items-center gap-1 rounded-md border border-[#B7DEC8] bg-white px-2 py-1 text-[11px] font-medium text-[#165237] hover:bg-[#ECF6F0] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1 rounded-md border border-success-border bg-white px-2 py-1 text-[11px] font-medium text-success-text hover:bg-success-soft transition-colors cursor-pointer"
                       >
                         {xmlCopied ? (
                           <>
@@ -1453,16 +1453,16 @@ function JudgeInspectorDrawerPanel({
                     </div>
 
                     {pstnResult.callId && (
-                      <div className="font-mono text-[11px] text-[#165237] break-all">
+                      <div className="font-mono text-[11px] text-success-text break-all">
                         callId: {pstnResult.callId}
                       </div>
                     )}
 
-                    <div className="font-mono text-[10.5px] text-[#57534E] break-all">
+                    <div className="font-mono text-[10.5px] text-ink-secondary break-all">
                       stream: {pstnResult.streamUrlRedacted}
                     </div>
 
-                    <pre className="max-h-48 overflow-auto rounded-md border border-[#E7DDD1] bg-white p-2.5 font-mono text-[10.5px] leading-relaxed text-[#1C1917] whitespace-pre">
+                    <pre className="max-h-48 overflow-auto rounded-md border border-line bg-white p-2.5 font-mono text-[10.5px] leading-relaxed text-ink whitespace-pre">
                       {pstnResult.answerXml}
                     </pre>
                   </div>
@@ -1473,14 +1473,14 @@ function JudgeInspectorDrawerPanel({
         </div>
 
         {/* Drawer Footer */}
-        <footer className="shrink-0 px-5 py-3.5 border-t border-[#E7DDD1] bg-white flex items-center justify-between gap-3">
-          <span className="font-mono text-[11px] text-[#78716C]">
+        <footer className="shrink-0 px-5 py-3.5 border-t border-line bg-white flex items-center justify-between gap-3">
+          <span className="font-mono text-[11px] text-ink-muted">
             Recruiter / Judge only
           </span>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg border border-[#D4C5B3] bg-white px-4 py-2 text-sm font-medium text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+            className="rounded-lg border border-line-strong bg-white px-4 py-2 text-sm font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
           >
             Close
           </button>

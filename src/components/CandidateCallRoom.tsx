@@ -9,13 +9,12 @@ import {
   Hand,
   Mic,
   PhoneOff,
-  Play,
   Send,
-  Square,
 } from "lucide-react";
 import type { CandidateRecord, CompiledJD, LanguageMode } from "@/lib/types";
 import type { UseVoiceSessionReturn } from "@/hooks/useVoiceSession";
-import { AshaSpeakingBars, VoiceOrb } from "@/components/VoiceOrb";
+import { AshaIntroPanel } from "@/components/AshaIntroPanel";
+import { CallVoiceStage } from "@/components/CallVoiceStage";
 import {
   LanguagePicker,
   getDisplayLanguageName,
@@ -32,8 +31,6 @@ export interface CandidateCallRoomProps {
   onViewRecruiterScorecard: () => void;
   isSampleRole?: boolean;
 }
-
-const SAMPLE_AUDIO_SRC = "/audio/asha-sample.mp3";
 
 const BUSY_LINE_FALLBACK =
   "The call line is momentarily busy. Please wait a few seconds and tap Try Again.";
@@ -124,12 +121,12 @@ function getCalmStatusLine(session: UseVoiceSessionReturn): string {
   if (session.callStatus === "scoring") return "Wrapping up your conversation…";
   if (session.deckState === "BARGE") return "Listening to you…";
   if (session.callStatus === "speaking") return "Asha is speaking";
-  if (session.callStatus === "processing") return "Thinking…";
+  if (session.callStatus === "processing") return "Asha is thinking…";
   if (session.callStatus === "listening") {
-    if (session.isRecording) return "Listening — speak naturally";
+    if (session.isRecording) return "Your turn to speak";
     return session.recordingMode === "ptt"
-      ? "Tap below when you're ready to speak"
-      : "Listening — speak naturally";
+      ? "Tap below when you’re ready"
+      : "Your turn to speak";
   }
   return "Ready to begin";
 }
@@ -165,10 +162,8 @@ export function CandidateCallRoom({
   onViewRecruiterScorecard,
   isSampleRole = false,
 }: CandidateCallRoomProps) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const captionsEndRef = useRef<HTMLDivElement | null>(null);
+  const captionsRef = useRef<HTMLDivElement | null>(null);
 
-  const [isPlayingSample, setIsPlayingSample] = useState(false);
   const [elapsedSec, setElapsedSec] = useState(0);
   const [showTyping, setShowTyping] = useState(false);
   const [typedReply, setTypedReply] = useState("");
@@ -184,29 +179,6 @@ export function CandidateCallRoom({
     ? sanitizeCandidateError(session.error.message)
     : null;
 
-  const stopSampleAudio = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.onended = null;
-    audio.onerror = null;
-    audio.pause();
-    audio.currentTime = 0;
-    audioRef.current = null;
-    setIsPlayingSample(false);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      const audio = audioRef.current;
-      if (audio) {
-        audio.onended = null;
-        audio.onerror = null;
-        audio.pause();
-        audioRef.current = null;
-      }
-    };
-  }, []);
-
   // Calm component-local elapsed call timer (never a countdown)
   useEffect(() => {
     if (!isCallActive) return;
@@ -221,62 +193,26 @@ export function CandidateCallRoom({
 
   // Keep live captions scrolled to the latest message
   useEffect(() => {
-    if (session.transcript.length === 0) return;
-    captionsEndRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+    // Scroll only the captions box, so the page never jumps on phones.
+    const box = captionsRef.current;
+    if (!box || session.transcript.length === 0) return;
+    box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
   }, [session.transcript.length]);
 
-  const handleToggleSampleAudio = useCallback(() => {
-    if (isPlayingSample) {
-      stopSampleAudio();
-      return;
-    }
-
-    stopSampleAudio();
-    const audio = new Audio(SAMPLE_AUDIO_SRC);
-    audioRef.current = audio;
-
-    audio.onended = () => {
-      audioRef.current = null;
-      setIsPlayingSample(false);
-    };
-    audio.onerror = () => {
-      audioRef.current = null;
-      setIsPlayingSample(false);
-    };
-
-    setIsPlayingSample(true);
-    void audio.play().catch(() => {
-      audioRef.current = null;
-      setIsPlayingSample(false);
-    });
-  }, [isPlayingSample, stopSampleAudio]);
-
   const handleStartCall = useCallback(() => {
-    stopSampleAudio();
     session.clearError();
     setElapsedSec(0);
     setShowTyping(false);
     setTypedReply("");
     void session.startCall();
-  }, [session, stopSampleAudio]);
+  }, [session]);
 
   const handlePracticeAgain = useCallback(() => {
-    stopSampleAudio();
     setElapsedSec(0);
     setShowTyping(false);
     setTypedReply("");
     session.resetSession();
-  }, [session, stopSampleAudio]);
-
-  const handleExitToRecruiter = useCallback(() => {
-    stopSampleAudio();
-    onExitToRecruiter();
-  }, [onExitToRecruiter, stopSampleAudio]);
-
-  const handleViewRecruiterScorecard = useCallback(() => {
-    stopSampleAudio();
-    onViewRecruiterScorecard();
-  }, [onViewRecruiterScorecard, stopSampleAudio]);
+  }, [session]);
 
   const handleSendTypedReply = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
@@ -313,59 +249,55 @@ export function CandidateCallRoom({
 
   return (
     <div
-      className={`min-h-screen bg-[#FAF6F0] text-[#1C1917] overflow-x-clip ${
+      className={`min-h-screen bg-canvas text-ink overflow-x-clip ${
         isDirectCandidateLink ? "" : "pb-16"
       }`}
     >
-      <main className="max-w-xl mx-auto px-4 py-8 sm:py-12 space-y-5">
+      <main className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
         {/* Subtle Brand & Role Header (Not a recruiter bar) */}
         <header className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="inline-flex items-center">
             <CandidateBrandMark />
-            <span className="font-display text-base font-bold tracking-[-0.02em] text-[#1C1917] ml-2 leading-none">
+            <span className="font-display text-base font-bold tracking-[-0.02em] text-ink ml-2 leading-none">
               Parakh
             </span>
             <span
               lang="hi"
-              className="text-[#9E4220] text-xs font-medium ml-1.5 tracking-normal leading-relaxed"
+              className="text-brand-text text-xs font-medium ml-1.5 tracking-normal leading-relaxed"
             >
               परख
             </span>
           </div>
 
-          <p className="text-xs sm:text-sm font-medium text-[#57534E] tracking-normal leading-relaxed">
+          <p className="text-xs sm:text-sm font-medium text-ink-secondary tracking-normal leading-relaxed">
             {roleTitle}
             {isSampleRole ? (
-              <span className="text-[#78716C]"> · CloudBreeze</span>
+              <span className="text-ink-muted"> · CloudBreeze</span>
             ) : null}
           </p>
         </header>
 
-        {/* STEP A: Warm Welcome & Comfort Pre-Flight */}
+        {/* STEP A: Welcome. Asha's greeting follows the chosen language. */}
         {session.callStatus === "idle" && (
-          <section className="bg-white rounded-2xl border border-[#E7DDD1] p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6">
-            <div className="space-y-2">
-              <h1 className="font-display text-2xl sm:text-[28px] font-bold tracking-[-0.02em] text-[#1C1917]">
-                {firstName ? `Hi ${firstName}, welcome!` : "Welcome!"}
+          <section className="grid gap-8 lg:grid-cols-[1.05fr_1fr] lg:items-center lg:gap-12 lg:py-4">
+            <div className="min-w-0 space-y-6">
+            <div className="space-y-3">
+              <h1 className="font-display text-4xl font-bold leading-[1.1] tracking-[-0.03em] text-ink text-balance sm:text-5xl">
+                {firstName
+                  ? `Hi ${firstName}, Asha is ready to talk.`
+                  : "Asha is ready to talk."}
               </h1>
-              <p className="text-sm text-[#57534E] leading-relaxed">
-                You&rsquo;re invited to a quick voice conversation for the{" "}
-                <span className="font-medium text-[#1C1917]">{roleTitle}</span>{" "}
-                role.
+              <p className="max-w-md text-base leading-relaxed text-ink-secondary sm:text-lg">
+                A relaxed 3-minute chat about the{" "}
+                <span className="font-semibold text-ink">{roleTitle}</span>{" "}
+                role. No trick questions, and no rejections over keywords.
               </p>
-            </div>
-
-            {/* Fair-Chance Reassurance Box */}
-            <div className="rounded-xl bg-[#FEF7E7] border border-[#F6DC9E] p-4 text-sm text-[#78350F] leading-relaxed">
-              No trick tests and no keyword rejections. Just a relaxed ~3-minute
-              voice chat with Asha in the language you&rsquo;re most comfortable
-              speaking.
             </div>
 
             {/* Preferred Language Picker */}
             <div className="space-y-2.5">
-              <p className="text-sm font-semibold text-[#1C1917]">
-                Choose your preferred language
+              <p className="text-sm font-semibold text-ink">
+                Which language are you most comfortable in?
               </p>
               <LanguagePicker
                 language={language}
@@ -373,8 +305,8 @@ export function CandidateCallRoom({
                 variant="candidate"
               />
               {isHindiSelected && (
-                <p className="text-xs text-[#57534E] leading-relaxed">
-                  Mix Hindi &amp; English naturally — Asha understands both.
+                <p className="text-sm text-ink-secondary leading-relaxed">
+                  Mix Hindi and English freely. Asha understands both.
                 </p>
               )}
             </div>
@@ -383,208 +315,97 @@ export function CandidateCallRoom({
             {sanitizedError && (
               <div
                 role="alert"
-                className="rounded-xl bg-[#FDF0F0] border border-[#F5C2C2] px-4 py-3 text-sm text-[#9B2C2C] flex flex-wrap items-center justify-between gap-3"
+                className="rounded-xl bg-danger-soft border border-danger-border px-4 py-3 text-sm text-danger-text flex flex-wrap items-center justify-between gap-3"
               >
                 <span className="leading-relaxed">{sanitizedError}</span>
                 <button
                   type="button"
                   onClick={handleRetryError}
-                  className="rounded-full bg-white hover:bg-[#FAF6F0] border border-[#F5C2C2] px-3.5 py-1.5 text-xs font-semibold text-[#9B2C2C] transition-colors cursor-pointer shrink-0"
+                  className="rounded-lg bg-white hover:bg-canvas border border-danger-border px-3.5 py-1.5 text-xs font-semibold text-danger-text transition-colors cursor-pointer shrink-0"
                 >
                   Try Again
                 </button>
               </div>
             )}
 
-            {/* Action Stack */}
-            <div className="space-y-3 pt-1">
+            <div className="space-y-3">
               <button
                 type="button"
                 onClick={handleStartCall}
                 disabled={!canStartCall}
-                className="w-full py-3.5 px-6 rounded-full bg-[#C25934] hover:bg-[#A64726] disabled:opacity-50 disabled:cursor-not-allowed text-white font-semibold text-base shadow-sm transition-colors cursor-pointer inline-flex items-center justify-center gap-2"
+                className="inline-flex min-h-14 w-full items-center justify-center gap-2.5 rounded-lg bg-action px-6 text-lg font-semibold text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer"
               >
-                <Mic className="w-4 h-4 shrink-0" />
-                Start Voice Call
+                <Mic className="h-5 w-5 shrink-0" aria-hidden="true" />
+                Start voice call
               </button>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={handleToggleSampleAudio}
-                  aria-pressed={isPlayingSample}
-                  className="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
-                >
-                  {isPlayingSample ? (
-                    <>
-                      <Square className="w-3 h-3 fill-current text-[#C25934] shrink-0" />
-                      Stop Hinglish sample
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-3 h-3 fill-current text-[#C25934] shrink-0" />
-                      Hear Asha (8s Hinglish sample)
-                    </>
-                  )}
-                </button>
-                <span className="text-xs text-[#78716C]">
-                  Uses browser mic · ~3 min
-                </span>
-              </div>
+              <p className="text-center text-sm text-ink-muted">
+                Your browser will ask to use the microphone. You can type
+                instead at any time.
+              </p>
             </div>
+            </div>
+
+            <AshaIntroPanel language={language} className="min-w-0" />
           </section>
         )}
 
         {/* STEP B: Focused Live Call */}
         {isCallActive && (
-          <section className="bg-white rounded-2xl border border-[#E7DDD1] p-5 sm:p-7 shadow-[var(--shadow-card)] space-y-5">
-            {/* Quiet Top Bar Inside Call Card */}
-            <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#E7DDD1]">
-              <div className="inline-flex items-center gap-2 min-w-0">
-                <span className="inline-flex items-center gap-2 rounded-full bg-[#FDF1EC] border border-[#F2C7B6] px-3 py-1 text-xs font-semibold text-[#9E4220]">
-                  <span>Asha</span>
-                  <AshaSpeakingBars active={session.callStatus === "speaking"} />
-                </span>
-                <span className="text-xs text-[#78716C] tracking-normal leading-relaxed">
-                  {displayLanguage}
-                </span>
-              </div>
-
-              <div className="inline-flex items-center gap-2.5 flex-wrap">
+          <section className="space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-1 text-sm">
+              <p className="font-semibold text-ink">
+                {session.stage === 2
+                  ? "Part 2 of 2: Practical exercise"
+                  : "Part 1 of 2: Quick questions"}
+              </p>
+              <p className="flex items-center gap-4 text-ink-secondary">
+                <span>{displayLanguage}</span>
                 <span
-                  className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium border ${
-                    session.stage === 2
-                      ? "bg-[#FDF1EC] text-[#9E4220] border-[#F2C7B6]"
-                      : "bg-[#F3ECE3] text-[#57534E] border-[#E7DDD1]"
-                  }`}
-                >
-                  {session.stage === 2
-                    ? "Part 2 of 2 · Practical Exercise"
-                    : "Part 1 of 2 · Quick Questions"}
-                </span>
-
-                <span
+                  role="timer"
                   aria-label="Elapsed call duration"
-                  className="text-xs font-medium text-[#78716C] tabular-nums"
+                  className="font-medium tabular-nums"
                 >
                   {formatElapsedTime(elapsedSec)}
                 </span>
-              </div>
+              </p>
             </div>
 
             {/* Friendly 2nd-Person Stage 2 Context Card */}
             {session.stage === 2 && compiledJd?.stage2Enabled && (
-              <div className="rounded-xl bg-[#FDF1EC] border border-[#F2C7B6] p-3.5 space-y-1">
-                <p className="text-xs font-semibold text-[#9E4220]">
-                  Part 2 · Practical Exercise
-                </p>
-                <p className="text-sm text-[#1C1917] tracking-normal leading-relaxed">
+              <div className="rounded-2xl bg-subtle border border-line-strong px-5 py-4">
+                <p className="max-w-[75ch] text-base text-ink tracking-normal leading-relaxed">
                   {formatCandidateStage2Brief(compiledJd.stage2Brief)}
                 </p>
               </div>
             )}
 
-            {/* Centerpiece: VoiceOrb + Warm Human Status Line */}
-            <div className="flex flex-col items-center justify-center py-2 space-y-3">
-              <VoiceOrb
-                deckState={session.deckState}
-                callStatus={session.callStatus}
-                meterAnalyserRef={session.meterAnalyserRef}
-                meterSourceKind={session.meterSourceKind}
-                size="lg"
-              />
-              <p
-                aria-live="polite"
-                className="text-sm font-medium text-[#57534E] text-center"
-              >
-                {getCalmStatusLine(session)}
-              </p>
-
-              {safeMicNotice && (
-                <p className="text-xs text-[#78716C] text-center max-w-sm leading-relaxed">
-                  {safeMicNotice}
-                </p>
-              )}
-            </div>
+            <div className="grid gap-5 lg:grid-cols-[1.25fr_1fr]">
+              <div className="min-w-0 space-y-5">
+                <CallVoiceStage
+                  deckState={session.deckState}
+                  callStatus={session.callStatus}
+                  meterAnalyserRef={session.meterAnalyserRef}
+                  meterSourceKind={session.meterSourceKind}
+                  statusLine={getCalmStatusLine(session)}
+                  hint={safeMicNotice}
+                />
 
             {/* Sanitized Error Alert */}
             {sanitizedError && (
               <div
                 role="alert"
-                className="rounded-xl bg-[#FDF0F0] border border-[#F5C2C2] px-4 py-3 text-sm text-[#9B2C2C] flex flex-wrap items-center justify-between gap-3"
+                className="rounded-xl bg-danger-soft border border-danger-border px-4 py-3 text-sm text-danger-text flex flex-wrap items-center justify-between gap-3"
               >
                 <span className="leading-relaxed">{sanitizedError}</span>
                 <button
                   type="button"
                   onClick={handleRetryError}
-                  className="rounded-full bg-white hover:bg-[#FAF6F0] border border-[#F5C2C2] px-3.5 py-1.5 text-xs font-semibold text-[#9B2C2C] transition-colors cursor-pointer shrink-0"
+                  className="rounded-lg bg-white hover:bg-canvas border border-danger-border px-3.5 py-1.5 text-xs font-semibold text-danger-text transition-colors cursor-pointer shrink-0"
                 >
                   Try Again
                 </button>
               </div>
             )}
-
-            {/* Compact Live Captions Box */}
-            <div className="rounded-xl bg-[#FAF6F0] border border-[#E7DDD1] p-3.5">
-              <p className="text-xs font-medium text-[#78716C] mb-2">
-                Live captions
-              </p>
-              <div className="max-h-48 overflow-y-auto space-y-2.5 pr-1">
-                {session.transcript.length === 0 ? (
-                  <p className="text-xs text-[#78716C] leading-relaxed py-2">
-                    Your conversation with Asha will appear here as you speak.
-                  </p>
-                ) : (
-                  session.transcript.map((turn, index) => {
-                    const prevStage =
-                      index > 0 ? session.transcript[index - 1]?.stage : 1;
-                    const showStage2Divider =
-                      turn.stage === 2 && prevStage !== 2;
-                    const isAsha = turn.role === "interviewer";
-
-                    return (
-                      <div
-                        key={`${turn.role}-${turn.turnNumber}-${index}`}
-                        className="space-y-2"
-                      >
-                        {showStage2Divider && (
-                          <div className="flex items-center gap-2 py-1">
-                            <span className="h-px flex-1 bg-[#E7DDD1]" />
-                            <span className="text-xs font-medium text-[#9E4220]">
-                              Part 2 · Practical Exercise
-                            </span>
-                            <span className="h-px flex-1 bg-[#E7DDD1]" />
-                          </div>
-                        )}
-                        <div
-                          className={`flex flex-col ${
-                            isAsha ? "items-start" : "items-end"
-                          }`}
-                        >
-                          <span
-                            className={`text-[11px] font-medium mb-0.5 px-1 ${
-                              isAsha ? "text-[#9E4220]" : "text-[#78716C]"
-                            }`}
-                          >
-                            {isAsha ? "Asha" : "You"}
-                          </span>
-                          <div
-                            className={`max-w-[88%] px-3.5 py-2.5 text-sm tracking-normal leading-relaxed ${
-                              isAsha
-                                ? "bg-[#FDF1EC] text-[#1C1917] rounded-2xl rounded-tl-sm"
-                                : "bg-white border border-[#E7DDD1] text-[#1C1917] rounded-2xl rounded-tr-sm"
-                            }`}
-                          >
-                            {turn.text}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })
-                )}
-                <div ref={captionsEndRef} />
-              </div>
-            </div>
 
             {/* Minimal Bottom Call Bar */}
             <div className="space-y-3 pt-1">
@@ -593,10 +414,10 @@ export function CandidateCallRoom({
                   <button
                     type="button"
                     onClick={session.stopRecording}
-                    className="inline-flex items-center justify-center gap-2 rounded-full bg-[#1F6E4A] hover:bg-[#165237] text-white font-semibold text-sm px-5 py-2.5 shadow-sm transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-success hover:bg-success-text text-white font-semibold text-base px-6 py-3 shadow-sm transition-colors cursor-pointer"
                   >
                     <Check className="w-4 h-4 shrink-0" />
-                    Done Speaking / Send
+                    Done speaking
                   </button>
                 )}
 
@@ -604,9 +425,9 @@ export function CandidateCallRoom({
                   <button
                     type="button"
                     onClick={session.bargeInStop}
-                    className="inline-flex items-center justify-center gap-2 rounded-full bg-white hover:bg-[#F3ECE3] text-[#1C1917] border border-[#D4C5B3] font-medium text-sm px-5 py-2.5 transition-colors cursor-pointer"
+                    className="inline-flex items-center justify-center gap-2 rounded-lg bg-white hover:bg-subtle text-ink border border-line-strong font-medium text-base px-6 py-3 transition-colors cursor-pointer"
                   >
-                    <Hand className="w-4 h-4 shrink-0 text-[#57534E]" />
+                    <Hand className="w-4 h-4 shrink-0 text-ink-secondary" />
                     Interrupt
                   </button>
                 )}
@@ -617,14 +438,14 @@ export function CandidateCallRoom({
                     onClick={() => void session.startRecording()}
                     className={
                       session.recordingMode === "ptt"
-                        ? "inline-flex items-center justify-center gap-2 rounded-full bg-[#C25934] hover:bg-[#A64726] text-white font-semibold text-sm px-5 py-2.5 shadow-sm transition-colors cursor-pointer"
-                        : "inline-flex items-center justify-center gap-2 rounded-full bg-white hover:bg-[#F3ECE3] text-[#1C1917] border border-[#D4C5B3] font-medium text-sm px-5 py-2.5 transition-colors cursor-pointer"
+                        ? "inline-flex items-center justify-center gap-2 rounded-lg bg-action hover:bg-action-hover text-white font-semibold text-base px-6 py-3 shadow-sm transition-colors cursor-pointer"
+                        : "inline-flex items-center justify-center gap-2 rounded-lg bg-white hover:bg-subtle text-ink border border-line-strong font-medium text-base px-6 py-3 transition-colors cursor-pointer"
                     }
                   >
                     <Mic className="w-4 h-4 shrink-0" />
                     {session.recordingMode === "ptt"
-                      ? "Tap to Speak"
-                      : "Speak Now"}
+                      ? "Tap to speak"
+                      : "Speak now"}
                   </button>
                 )}
 
@@ -632,15 +453,15 @@ export function CandidateCallRoom({
                   type="button"
                   onClick={() => void session.endAndScore()}
                   disabled={endCallDisabled}
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[#C53030] hover:bg-[#9B2C2C] disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-sm px-5 py-2.5 shadow-sm transition-colors cursor-pointer"
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-danger hover:bg-danger-text disabled:opacity-45 disabled:cursor-not-allowed text-white font-semibold text-base px-6 py-3 shadow-sm transition-colors cursor-pointer"
                 >
                   <PhoneOff className="w-4 h-4 shrink-0" />
-                  End Call
+                  End call
                 </button>
               </div>
 
               {/* Quiet Utility Links */}
-              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs text-[#78716C]">
+              <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-2 text-sm text-ink-secondary">
                 <button
                   type="button"
                   onClick={() =>
@@ -648,17 +469,16 @@ export function CandidateCallRoom({
                       session.recordingMode === "vad" ? "ptt" : "vad",
                     )
                   }
-                  className="hover:text-[#1C1917] underline-offset-2 hover:underline transition-colors cursor-pointer"
+                  className="hover:text-ink underline-offset-2 hover:underline transition-colors cursor-pointer"
                 >
                   {session.recordingMode === "vad"
                     ? "Noisy room? Switch to Tap to Speak"
                     : "Switch back to Hands-Free"}
                 </button>
-                <span aria-hidden="true">·</span>
                 <button
                   type="button"
                   onClick={() => setShowTyping((prev) => !prev)}
-                  className="hover:text-[#1C1917] underline-offset-2 hover:underline transition-colors cursor-pointer"
+                  className="hover:text-ink underline-offset-2 hover:underline transition-colors cursor-pointer"
                 >
                   {showTyping ? "Hide typing box" : "Prefer typing?"}
                 </button>
@@ -677,12 +497,12 @@ export function CandidateCallRoom({
                     disabled={typingDisabled}
                     placeholder="Type your reply to Asha…"
                     aria-label="Type your reply to Asha"
-                    className="flex-1 min-w-0 rounded-full bg-[#FAF6F0] border border-[#D4C5B3] focus:border-[#C25934] focus:outline-none px-4 py-2.5 text-sm text-[#1C1917] placeholder:text-[#78716C] tracking-normal leading-relaxed disabled:opacity-60"
+                    className="flex-1 min-w-0 rounded-lg bg-canvas border border-line-strong focus:border-ink focus:outline-none px-4 py-2.5 text-sm text-ink placeholder:text-ink-muted tracking-normal leading-relaxed disabled:opacity-60"
                   />
                   <button
                     type="submit"
                     disabled={typingDisabled || !typedReply.trim()}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-full bg-[#1C1917] hover:bg-[#292524] disabled:opacity-45 disabled:cursor-not-allowed text-white font-medium text-sm px-4 py-2.5 transition-colors cursor-pointer shrink-0"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-ink hover:bg-[#292524] disabled:opacity-45 disabled:cursor-not-allowed text-white font-medium text-sm px-4 py-2.5 transition-colors cursor-pointer shrink-0"
                   >
                     <Send className="w-3.5 h-3.5 shrink-0" />
                     Send
@@ -690,41 +510,110 @@ export function CandidateCallRoom({
                 </form>
               )}
             </div>
+              </div>
+
+            {/* Compact Live Captions Box */}
+            <div className="flex min-w-0 flex-col rounded-xl border border-line bg-white p-5">
+              <h2 className="mb-3 font-display text-base font-semibold text-ink">
+                Live captions
+              </h2>
+              <div
+                ref={captionsRef}
+                tabIndex={0}
+                role="log"
+                aria-label="Live captions"
+                className="max-h-72 flex-1 space-y-3 overflow-y-auto pr-1 lg:max-h-[420px]"
+              >
+                {session.transcript.length === 0 ? (
+                  <p className="py-2 text-base leading-relaxed text-ink-muted">
+                    Your conversation with Asha will appear here as you speak.
+                  </p>
+                ) : (
+                  session.transcript.map((turn, index) => {
+                    const prevStage =
+                      index > 0 ? session.transcript[index - 1]?.stage : 1;
+                    const showStage2Divider =
+                      turn.stage === 2 && prevStage !== 2;
+                    const isAsha = turn.role === "interviewer";
+
+                    return (
+                      <div
+                        key={`${turn.role}-${turn.turnNumber}-${index}`}
+                        className="space-y-2"
+                      >
+                        {showStage2Divider && (
+                          <div className="flex items-center gap-2 py-1">
+                            <span className="h-px flex-1 bg-line" />
+                            <span className="text-xs font-medium text-ink">
+                              Part 2: Practical exercise
+                            </span>
+                            <span className="h-px flex-1 bg-line" />
+                          </div>
+                        )}
+                        <div
+                          className={`flex flex-col ${
+                            isAsha ? "items-start" : "items-end"
+                          }`}
+                        >
+                          <span
+                            className={`text-xs font-semibold mb-1 px-1 ${
+                              isAsha ? "text-brand-text" : "text-success-text"
+                            }`}
+                          >
+                            {isAsha ? "Asha" : "You"}
+                          </span>
+                          <div
+                            className={`max-w-[92%] px-4 py-3 text-base tracking-normal leading-relaxed ${
+                              isAsha
+                                ? "bg-subtle text-ink rounded-2xl rounded-tl-sm"
+                                : "bg-success-soft text-ink rounded-2xl rounded-tr-sm"
+                            }`}
+                          >
+                            {turn.text}
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+            </div>
           </section>
         )}
 
         {/* STEP C: Warm "No Black Hole" Completion Screen */}
         {session.callStatus === "complete" && (
-          <section className="bg-white rounded-2xl border border-[#E7DDD1] p-6 sm:p-8 shadow-[var(--shadow-card)] space-y-6">
+          <section className="mx-auto max-w-xl space-y-7 py-4 sm:py-8">
             <div className="text-center space-y-3">
-              <div className="w-12 h-12 rounded-full bg-[#ECF6F0] border border-[#B7DEC8] text-[#1F6E4A] mx-auto flex items-center justify-center">
-                <Check className="w-6 h-6" />
+              <div className="w-16 h-16 rounded-full bg-success text-white mx-auto flex items-center justify-center">
+                <Check className="w-8 h-8" aria-hidden="true" />
               </div>
-              <h1 className="font-display text-2xl font-bold tracking-[-0.02em] text-[#1C1917]">
+              <h1 className="font-display text-3xl sm:text-4xl font-bold leading-tight tracking-[-0.03em] text-ink text-balance">
                 {firstName
-                  ? `Thank you, ${firstName}! Your voice chat is complete.`
-                  : "Thank you! Your voice chat is complete."}
+                  ? `Thank you, ${firstName}. You’re all done.`
+                  : "Thank you. You’re all done."}
               </h1>
             </div>
 
             {/* 3-Step Transparent Handoff Tracker */}
-            <ol className="rounded-xl bg-[#FAF6F0] border border-[#E7DDD1] p-4 space-y-3 text-sm">
-              <li className="flex items-start gap-3 text-[#165237] font-medium">
-                <CheckCircle2 className="w-4 h-4 text-[#1F6E4A] shrink-0 mt-0.5" />
+            <ol className="rounded-xl bg-white border border-line p-6 space-y-4 text-base">
+              <li className="flex items-start gap-3 text-success-text font-medium">
+                <CheckCircle2 className="w-5 h-5 text-success shrink-0 mt-0.5" />
                 <span>Voice conversation completed</span>
               </li>
-              <li className="flex items-start gap-3 text-[#9E4220] font-medium">
+              <li className="flex items-start gap-3 text-ink font-medium">
                 <span
-                  className="w-4 h-4 shrink-0 mt-0.5 flex items-center justify-center"
+                  className="w-5 h-5 shrink-0 mt-0.5 flex items-center justify-center"
                   aria-hidden="true"
                 >
-                  <span className="w-2.5 h-2.5 rounded-full bg-[#C25934]" />
+                  <span className="w-2.5 h-2.5 rounded-full bg-ink" />
                 </span>
                 <span>Shared with the hiring team</span>
               </li>
-              <li className="flex items-start gap-3 text-[#78716C]">
+              <li className="flex items-start gap-3 text-ink-muted">
                 <span
-                  className="w-4 h-4 shrink-0 mt-0.5 flex items-center justify-center"
+                  className="w-5 h-5 shrink-0 mt-0.5 flex items-center justify-center"
                   aria-hidden="true"
                 >
                   <span className="w-2.5 h-2.5 rounded-full border-2 border-[#A8A29E]" />
@@ -733,18 +622,18 @@ export function CandidateCallRoom({
               </li>
             </ol>
 
-            <p className="text-xs text-[#78716C] text-center leading-relaxed">
+            <p className="text-sm text-ink-muted text-center leading-relaxed">
               Your conversation is shared only with the hiring team for this
               role.
             </p>
 
             {/* Demo Handoff Actions — Strictly Hidden for Direct Candidate Links */}
             {!isDirectCandidateLink && (
-              <div className="pt-4 border-t border-[#E7DDD1] flex flex-col sm:flex-row items-center justify-center gap-3">
+              <div className="pt-4 border-t border-line flex flex-col sm:flex-row items-center justify-center gap-3">
                 <button
                   type="button"
-                  onClick={handleViewRecruiterScorecard}
-                  className="inline-flex items-center justify-center gap-2 rounded-full bg-[#C25934] hover:bg-[#A64726] text-white font-semibold text-sm px-5 py-2.5 shadow-sm transition-colors cursor-pointer"
+                  onClick={onViewRecruiterScorecard}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-action hover:bg-action-hover text-white font-semibold text-base px-6 py-3 shadow-sm transition-colors cursor-pointer"
                 >
                   See how the recruiter reviews this
                   <ArrowRight className="w-4 h-4 shrink-0" />
@@ -752,9 +641,9 @@ export function CandidateCallRoom({
                 <button
                   type="button"
                   onClick={handlePracticeAgain}
-                  className="text-sm font-medium text-[#57534E] hover:text-[#1C1917] px-3 py-2 transition-colors cursor-pointer"
+                  className="text-sm font-medium text-ink-secondary hover:text-ink px-3 py-2 transition-colors cursor-pointer"
                 >
-                  Practice Again
+                  Practice again
                 </button>
               </div>
             )}
@@ -766,8 +655,8 @@ export function CandidateCallRoom({
       {!isDirectCandidateLink && (
         <button
           type="button"
-          onClick={handleExitToRecruiter}
-          className="fixed bottom-4 left-4 z-20 inline-flex items-center gap-1.5 rounded-full bg-white/90 hover:bg-[#F3ECE3] border border-[#E7DDD1] px-3 py-1.5 text-xs font-medium text-[#78716C] hover:text-[#1C1917] shadow-sm backdrop-blur-sm transition-colors cursor-pointer"
+          onClick={onExitToRecruiter}
+          className="fixed bottom-4 left-4 z-20 inline-flex items-center gap-1.5 rounded-lg bg-white/90 hover:bg-subtle border border-line px-3 py-1.5 text-xs font-medium text-ink-muted hover:text-ink shadow-sm backdrop-blur-sm transition-colors cursor-pointer"
         >
           <ArrowLeft className="w-3.5 h-3.5 shrink-0" />
           Demo preview · Back

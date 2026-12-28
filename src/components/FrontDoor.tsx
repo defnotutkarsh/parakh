@@ -1,14 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  ArrowRight,
-  CheckCircle2,
-  Mic,
-  Play,
-  Settings,
-  Square,
-} from "lucide-react";
+import { useState } from "react";
+import { ArrowRight, Check, HelpCircle, Mic, Settings } from "lucide-react";
+import { AshaIntroPanel } from "@/components/AshaIntroPanel";
+import type { LanguageMode } from "@/lib/types";
 
 export interface FrontDoorProps {
   onTryLiveCall: () => void;
@@ -16,8 +11,6 @@ export interface FrontDoorProps {
   onOpenInspector: () => void;
   byokActive: boolean;
 }
-
-const SAMPLE_AUDIO_SRC = "/audio/asha-sample.mp3";
 
 function ParakhAcousticMark() {
   return (
@@ -39,25 +32,12 @@ function ParakhAcousticMark() {
   );
 }
 
-const HOW_IT_WORKS_STEPS = [
-  {
-    step: "1",
-    title: "Add Role & Resumes",
-    description:
-      "Paste any JD or explore our sample. Missing resume details become live follow-up questions.",
-  },
-  {
-    step: "2",
-    title: "3-Min Voice Call in 10 Languages",
-    description:
-      "Asha speaks naturally in Hindi/Hinglish, Tamil, Telugu, Kannada, Bengali, Marathi, Gujarati, Malayalam, Punjabi, Odia, or English.",
-  },
-  {
-    step: "3",
-    title: "Evidence-Backed Shortlist",
-    description:
-      "Get a clear Shortlist / Hold / Not-a-Fit verdict with verbatim candidate quotes and 1-click translation.",
-  },
+/** Taken from the built-in sample applicant (src/lib/sample-fixture.ts). */
+const RESUME_FACTS = [
+  { label: "Hindi and English", found: true },
+  { label: "Lives in Bengaluru", found: true },
+  { label: "CRM and follow-ups", found: false },
+  { label: "SaaS sales", found: false },
 ] as const;
 
 export function FrontDoor({
@@ -66,81 +46,22 @@ export function FrontDoor({
   onOpenInspector,
   byokActive,
 }: FrontDoorProps) {
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [isPlayingSample, setIsPlayingSample] = useState(false);
-
-  const stopSampleAudio = useCallback(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.onended = null;
-    audio.onerror = null;
-    audio.pause();
-    audio.currentTime = 0;
-    audioRef.current = null;
-    setIsPlayingSample(false);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      const audio = audioRef.current;
-      if (audio) {
-        audio.onended = null;
-        audio.onerror = null;
-        audio.pause();
-        audioRef.current = null;
-      }
-    };
-  }, []);
-
-  const handleToggleSampleAudio = useCallback(() => {
-    if (isPlayingSample) {
-      stopSampleAudio();
-      return;
-    }
-
-    stopSampleAudio();
-    const audio = new Audio(SAMPLE_AUDIO_SRC);
-    audioRef.current = audio;
-
-    audio.onended = () => {
-      audioRef.current = null;
-      setIsPlayingSample(false);
-    };
-    audio.onerror = () => {
-      audioRef.current = null;
-      setIsPlayingSample(false);
-    };
-
-    setIsPlayingSample(true);
-    void audio.play().catch(() => {
-      audioRef.current = null;
-      setIsPlayingSample(false);
-    });
-  }, [isPlayingSample, stopSampleAudio]);
-
-  const handleTryLiveCall = useCallback(() => {
-    stopSampleAudio();
-    onTryLiveCall();
-  }, [onTryLiveCall, stopSampleAudio]);
-
-  const handleOpenRecruiter = useCallback(() => {
-    stopSampleAudio();
-    onOpenRecruiter();
-  }, [onOpenRecruiter, stopSampleAudio]);
+  const [previewLanguage, setPreviewLanguage] =
+    useState<LanguageMode>("hinglish");
 
   return (
-    <div className="min-h-screen bg-[#FAF6F0] text-[#1C1917] flex flex-col overflow-x-clip">
+    <div className="min-h-screen bg-canvas text-ink flex flex-col overflow-x-clip">
       {/* Slim 1-row h-16 Marketing Header */}
-      <header className="sticky top-0 z-30 border-b border-[#E7DDD1] bg-[#FAF6F0]/90 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-sm">
         <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
           <div className="flex items-center min-w-0">
             <ParakhAcousticMark />
-            <span className="font-display text-[19px] font-bold tracking-[-0.02em] text-[#1C1917] ml-2.5 leading-none">
+            <span className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink ml-2.5 leading-none">
               Parakh
             </span>
             <span
               lang="hi"
-              className="text-[#9E4220] text-sm font-medium ml-1.5 tracking-normal leading-relaxed"
+              className="text-brand-text text-sm font-medium ml-1.5 tracking-normal leading-relaxed"
             >
               परख
             </span>
@@ -152,16 +73,16 @@ export function FrontDoor({
           >
             <button
               type="button"
-              onClick={handleOpenRecruiter}
-              className="rounded-lg px-2.5 sm:px-3 py-2 text-sm font-medium text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer whitespace-nowrap"
+              onClick={onOpenRecruiter}
+              className="rounded-lg px-2.5 sm:px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap"
             >
               <span className="sm:hidden">Workspace</span>
               <span className="hidden sm:inline">Recruiter Workspace</span>
             </button>
             <button
               type="button"
-              onClick={handleTryLiveCall}
-              className="rounded-lg px-2.5 sm:px-3 py-2 text-sm font-medium text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer whitespace-nowrap"
+              onClick={onTryLiveCall}
+              className="rounded-lg px-2.5 sm:px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap"
             >
               <span className="sm:hidden">Demo</span>
               <span className="hidden sm:inline">Candidate Demo</span>
@@ -171,13 +92,13 @@ export function FrontDoor({
               onClick={onOpenInspector}
               aria-label="AI Inspector & API Key"
               title="AI Inspector & API Key"
-              className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer shrink-0"
+              className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer shrink-0"
             >
               <Settings className="w-4 h-4" />
               {byokActive && (
                 <span
                   aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#1F6E4A] ring-2 ring-[#FAF6F0]"
+                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-success ring-2 ring-canvas"
                 />
               )}
             </button>
@@ -185,191 +106,187 @@ export function FrontDoor({
         </div>
       </header>
 
-      {/* Main Content */}
-      <main className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6">
-        {/* Above-the-Fold Split Hero */}
-        <section className="grid lg:grid-cols-[1.05fr_0.95fr] gap-10 lg:gap-12 items-center py-10 lg:py-16">
-          {/* Left Column */}
-          <div className="space-y-5 min-w-0">
-            <div className="inline-flex items-center gap-2 rounded-full bg-[#FDF1EC] border border-[#F2C7B6] px-3 py-1 text-xs font-medium text-[#9E4220]">
-              <span
-                className="w-1.5 h-1.5 rounded-full bg-[#C25934] shrink-0"
-                aria-hidden="true"
-              />
-              Voice-First Hiring · 10 Indian Languages
-            </div>
-
-            <h1 className="font-display text-3xl sm:text-4xl lg:text-[44px] font-bold leading-[1.12] tracking-[-0.02em] text-[#1C1917]">
+      <main className="flex-1 w-full max-w-6xl mx-auto px-4 sm:px-6">
+        {/* Hero: the promise on the left, Asha herself on the right */}
+        <section className="grid items-center gap-10 py-8 lg:grid-cols-[1fr_1.05fr] lg:gap-14 lg:py-14">
+          <div className="min-w-0 space-y-6">
+            <h1 className="font-display text-4xl font-bold leading-[1.08] tracking-[-0.03em] text-ink text-balance sm:text-5xl lg:text-[56px]">
               Every applicant deserves a real conversation, not a silent reject.
             </h1>
 
-            <p className="text-base text-[#57534E] leading-relaxed max-w-xl">
-              Parakh turns missing resume details into a calm 3-minute voice
-              screen with Asha — in Hindi, Tamil, Telugu, and 7 more Indian
-              languages — then gives recruiters an evidence-backed shortlist.
+            <p className="max-w-lg text-lg leading-relaxed text-ink-secondary">
+              When a resume leaves something out, Asha calls and asks. Three
+              minutes, in the applicant&rsquo;s own language. Recruiters get a
+              shortlist backed by what people actually said.
             </p>
 
-            <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-3 pt-2">
+            <div className="flex flex-col gap-3 pt-1 sm:flex-row sm:flex-wrap">
               <button
                 type="button"
-                onClick={handleTryLiveCall}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-[#C25934] hover:bg-[#A64726] text-white font-semibold text-sm px-5 py-2.5 shadow-sm transition-colors cursor-pointer"
+                onClick={onTryLiveCall}
+                className="inline-flex min-h-12 items-center justify-center gap-2.5 rounded-lg bg-action px-6 text-base font-semibold text-white transition-colors hover:bg-action-hover cursor-pointer"
               >
-                <Mic className="w-4 h-4 shrink-0" />
-                Try Live Voice Call
+                <Mic className="h-5 w-5 shrink-0" aria-hidden="true" />
+                Talk to Asha
               </button>
               <button
                 type="button"
-                onClick={handleOpenRecruiter}
-                className="w-full sm:w-auto inline-flex items-center justify-center gap-2 rounded-lg bg-white hover:bg-[#F3ECE3] text-[#1C1917] font-semibold text-sm px-5 py-2.5 border border-[#D4C5B3] transition-colors cursor-pointer"
+                onClick={onOpenRecruiter}
+                className="inline-flex min-h-12 items-center justify-center rounded-lg border border-line-strong bg-white px-6 text-base font-semibold text-ink transition-colors hover:bg-subtle cursor-pointer"
               >
-                Open Recruiter Workspace
-                <ArrowRight className="w-4 h-4 shrink-0 text-[#57534E]" />
+                Open recruiter workspace
               </button>
             </div>
 
-            <div className="space-y-1.5">
-              <p className="text-xs text-[#78716C] leading-relaxed">
-                No login needed · Uses browser mic · Pre-loaded with sample role
-                &amp; 3 applicants
-              </p>
-              <p className="text-xs font-medium text-[#57534E] leading-relaxed">
-                Powered by{" "}
-                <span className="font-semibold text-[#9E4220]">Sarvam AI</span>{" "}
-                — Vision, Saaras, Prism, Sarvam 105B, Bulbul v4 Flash &amp;
-                Mayura
-              </p>
-            </div>
+            <p className="text-sm leading-relaxed text-ink-muted">
+              No login. Works in your browser with a sample job and three
+              applicants already loaded.
+            </p>
           </div>
 
-          {/* Right Column: 3-Second Fair-Chance Proof Card */}
-          <div className="space-y-3 min-w-0">
-            {/* Top Muted Keyword ATS Card */}
-            <div className="bg-[#F3ECE3] border border-[#E7DDD1] rounded-xl p-4 opacity-90">
-              <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <span className="text-xs font-medium text-[#57534E]">
-                  Traditional Keyword ATS
-                </span>
-                <span className="inline-flex items-center rounded-full bg-[#E7DDD1] px-2.5 py-0.5 text-xs font-medium text-[#57534E]">
-                  Auto-Rejected in 0.2s
-                </span>
-              </div>
-              <p className="text-sm font-semibold text-[#1C1917]">
-                Vikram Singh{" "}
-                <span className="font-normal text-[#57534E]">
-                  · Campus Intern (4 mos)
-                </span>
-              </p>
-              <p className="text-xs text-[#57534E] mt-1 leading-relaxed">
-                Rule:{" "}
-                <span className="font-medium text-[#1C1917]">
-                  1+ yr outbound sales
-                </span>{" "}
-                — Missing a keyword? Filtered out before anyone listens.
-              </p>
-            </div>
-
-            {/* Main Elevated Parakh Fair-Chance Screen Card */}
-            <div className="bg-white border border-[#F2C7B6] rounded-xl p-5 shadow-[var(--shadow-card)] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-semibold text-[#9E4220]">
-                  Parakh Fair-Chance Screen
-                </span>
-                <span className="inline-flex items-center rounded-full bg-[#FEF7E7] border border-[#F6DC9E] px-2.5 py-0.5 text-xs font-medium text-[#92400E]">
-                  2 resume gaps → Ask live
-                </span>
-              </div>
-
-              {/* 2-Bubble Hinglish Dialogue Preview */}
-              <div className="space-y-2.5">
-                <div className="space-y-1">
-                  <p className="text-xs font-semibold text-[#9E4220] pl-1">
-                    Asha
-                  </p>
-                  <div className="bg-[#FDF1EC] text-[#1C1917] rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-sm leading-relaxed">
-                    &ldquo;Vikram, resume mein CRM nahi dikha — aapne college
-                    fest ke 30 sponsors kaise track kiye?&rdquo;
-                  </div>
-                </div>
-
-                <div className="space-y-1 ml-6">
-                  <p className="text-xs font-medium text-[#57534E] text-right pr-1">
-                    Vikram
-                  </p>
-                  <div className="bg-[#F3ECE3] border border-[#E7DDD1] text-[#1C1917] rounded-2xl rounded-tr-sm px-3.5 py-2.5 text-sm leading-relaxed">
-                    &ldquo;Google Sheets mein follow-up tracker banaya tha, aur
-                    40 sponsors close kiye…&rdquo;
-                  </div>
-                </div>
-              </div>
-
-              {/* Outcome Footer */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-3 border-t border-[#E7DDD1]">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#ECF6F0] border border-[#B7DEC8] px-3 py-1 text-xs font-semibold text-[#165237]">
-                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 text-[#1F6E4A]" />
-                  90s Role-Play Passed · Shortlisted with Quotes
-                </span>
-
-                <button
-                  type="button"
-                  onClick={handleToggleSampleAudio}
-                  aria-pressed={isPlayingSample}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[#FAF6F0] hover:bg-[#F3ECE3] border border-[#E7DDD1] px-3 py-1.5 text-xs font-medium text-[#57534E] hover:text-[#1C1917] transition-colors cursor-pointer"
-                >
-                  {isPlayingSample ? (
-                    <>
-                      <Square className="w-3 h-3 fill-current text-[#C25934] shrink-0" />
-                      Stop Hinglish sample
-                    </>
-                  ) : (
-                    <>
-                      <Play className="w-3 h-3 fill-current text-[#C25934] shrink-0" />
-                      Hear Asha (8s Hinglish sample)
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          </div>
+          <AshaIntroPanel
+            language={previewLanguage}
+            onLanguageChange={setPreviewLanguage}
+            className="min-w-0"
+          />
         </section>
 
-        {/* Compact 3-Step Strip */}
+        {/* One applicant's journey: resume, call, shortlist */}
         <section
-          aria-label="How Parakh works"
-          className="grid sm:grid-cols-3 gap-4 border-t border-[#E7DDD1] pt-8 pb-10"
+          aria-labelledby="journey-heading"
+          className="border-t border-line py-12 lg:py-16"
         >
-          {HOW_IT_WORKS_STEPS.map((item) => (
-            <div
-              key={item.step}
-              className="bg-white border border-[#E7DDD1] rounded-xl p-4 space-y-2"
+          <div className="space-y-2">
+            <h2
+              id="journey-heading"
+              className="font-display text-2xl font-bold tracking-[-0.02em] text-ink sm:text-[32px] sm:leading-tight"
             >
-              <div className="flex items-center gap-2.5">
-                <span className="w-6 h-6 rounded-full bg-[#FDF1EC] border border-[#F2C7B6] text-[#9E4220] text-xs font-semibold inline-flex items-center justify-center shrink-0 tabular-nums">
-                  {item.step}
-                </span>
-                <h2 className="font-display text-sm font-semibold text-[#1C1917]">
-                  {item.title}
-                </h2>
+              Vikram&rsquo;s resume had gaps. He still got his call.
+            </h2>
+            <p className="text-base leading-relaxed text-ink-secondary">
+              An example using our sample applicant, a fresher with a 4-month
+              campus internship.
+            </p>
+          </div>
+
+          <ol className="mt-9 grid gap-4 lg:grid-cols-[0.85fr_auto_1.2fr_auto_0.95fr] lg:items-stretch lg:gap-5">
+            <li className="flex flex-col gap-4">
+              <h3 className="font-display text-lg font-semibold text-ink">
+                The resume is checked
+              </h3>
+              <div className="flex-1 rounded-xl border border-line bg-white p-5">
+                <p className="font-semibold text-ink">Vikram Singh</p>
+                <p className="text-sm text-ink-secondary">Campus Outreach Intern</p>
+                <ul className="mt-4 space-y-2.5 border-t border-line pt-4 text-sm">
+                  {RESUME_FACTS.map((fact) => (
+                    <li key={fact.label} className="flex items-start gap-2.5">
+                      {fact.found ? (
+                        <Check
+                          className="mt-0.5 h-4 w-4 shrink-0 text-success"
+                          aria-label="On the resume"
+                        />
+                      ) : (
+                        <HelpCircle
+                          className="mt-0.5 h-4 w-4 shrink-0 text-warm"
+                          aria-label="Missing from the resume"
+                        />
+                      )}
+                      <span className={fact.found ? "text-ink-secondary" : ""}>
+                        <span className={fact.found ? "" : "font-semibold text-ink"}>
+                          {fact.label}
+                        </span>
+                        {!fact.found && (
+                          <span className="block text-warm-text">
+                            Missing, so Asha will ask
+                          </span>
+                        )}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <p className="text-xs sm:text-sm text-[#57534E] leading-relaxed">
-                {item.description}
-              </p>
-            </div>
-          ))}
+            </li>
+
+            <JourneyArrow />
+
+            <li className="flex flex-col gap-4">
+              <h3 className="font-display text-lg font-semibold text-ink">
+                Asha asks about the gap
+              </h3>
+              <div className="flex flex-1 flex-col justify-center gap-3">
+                <div className="mr-6">
+                  <p className="mb-1 px-1 text-sm font-semibold text-brand-text">
+                    Asha
+                  </p>
+                  <p
+                    lang="hi-Latn"
+                    className="rounded-xl rounded-tl-sm border border-line bg-white px-4 py-3.5 text-base leading-relaxed text-ink"
+                  >
+                    Vikram, resume mein CRM nahi dikha. Aapne college fest ke
+                    30 sponsors kaise track kiye?
+                  </p>
+                </div>
+                <div className="ml-6">
+                  <p className="mb-1 px-1 text-right text-sm font-semibold text-success-text">
+                    Vikram
+                  </p>
+                  <p
+                    lang="hi-Latn"
+                    className="rounded-xl rounded-tr-sm bg-success-soft px-4 py-3.5 text-base leading-relaxed text-ink"
+                  >
+                    Google Sheets mein follow-up tracker banaya tha. Har
+                    sponsor ka status usi mein tha.
+                  </p>
+                </div>
+              </div>
+            </li>
+
+            <JourneyArrow />
+
+            <li className="flex flex-col gap-4">
+              <h3 className="font-display text-lg font-semibold text-ink">
+                The recruiter sees proof
+              </h3>
+              <div className="flex flex-1 flex-col justify-between gap-5 rounded-xl border border-line bg-white p-5">
+                <blockquote
+                  lang="hi-Latn"
+                  className="text-base font-medium leading-relaxed text-ink"
+                >
+                  &ldquo;Google Sheets mein follow-up tracker banaya tha&rdquo;
+                </blockquote>
+                <div>
+                  <p className="font-display text-2xl font-bold tracking-[-0.02em] text-success-text">
+                    Gap answered
+                  </p>
+                  <p className="mt-1 text-sm leading-relaxed text-ink-secondary">
+                    Vikram&rsquo;s own words sit next to the checklist, ready for
+                    the recruiter to decide.
+                  </p>
+                </div>
+              </div>
+            </li>
+          </ol>
         </section>
       </main>
 
-      {/* Quiet Footer */}
-      <footer className="border-t border-[#E7DDD1] py-6 px-4 text-center">
-        <p className="text-xs text-[#78716C] tracking-normal leading-relaxed">
-          Parakh (
-          <span lang="hi" className="tracking-normal">
-            परख
-          </span>
-          ) · Powered by Sarvam AI (Vision · Saaras · Prism · Sarvam 105B ·
-          Bulbul v4 Flash · Mayura)
+      <footer className="border-t border-line px-4 py-7 text-center">
+        <p className="text-sm leading-relaxed text-ink-muted">
+          Built on{" "}
+          <span className="font-semibold text-ink-secondary">Sarvam AI</span>:
+          Vision, Saaras, Prism, Sarvam 105B, Bulbul v4 Flash and Mayura
         </p>
       </footer>
     </div>
+  );
+}
+
+function JourneyArrow() {
+  return (
+    <li
+      aria-hidden="true"
+      className="flex items-center justify-center text-ink-muted lg:pt-11"
+    >
+      <ArrowRight className="h-6 w-6 rotate-90 lg:rotate-0" />
+    </li>
   );
 }
