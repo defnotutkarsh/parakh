@@ -1097,3 +1097,70 @@ export function buildTurnKeyterms(state: TurnKeytermInput): string[] {
 
   return out;
 }
+
+export const PRISM_CRITERION_FALLBACK_MIN_PROB = 0.8;
+
+export interface PrismCriterionSignal {
+  choice: string;
+  probability: number;
+}
+
+/**
+ * Applies batched Prism scorecard `crit_<criterionId>` fallback signals ONLY to
+ * required criteria that remain `"unknown"` after 105B transcript audit (or when
+ * 105B failed). Maps `met` -> `"true"` and `unmet` -> `"false"` when raw choice
+ * probability >= 0.80; otherwise leaves `"unknown"` untouched.
+ */
+export function applyPrismCriterionFallback(
+  flags: PolicyFlag[],
+  prismSignals: Record<string, PrismCriterionSignal | undefined>,
+): PolicyFlag[] {
+  return flags.map((flag) => {
+    if (flag.required === false || flag.status !== "unknown") {
+      return flag;
+    }
+    const signal = prismSignals[flag.criterionId];
+    if (!signal || !Number.isFinite(signal.probability)) {
+      return flag;
+    }
+    if (signal.probability < PRISM_CRITERION_FALLBACK_MIN_PROB) {
+      return flag;
+    }
+    const pct = Math.round(Math.max(0, Math.min(1, signal.probability)) * 100);
+    if (signal.choice === "met") {
+      return {
+        ...flag,
+        status: "true",
+        evidence: `Verified on call (Prism fallback, ${pct}%).`,
+      };
+    }
+    if (signal.choice === "unmet") {
+      return {
+        ...flag,
+        status: "false",
+        evidence: `Not met on call (Prism fallback, ${pct}%).`,
+      };
+    }
+    return flag;
+  });
+}
+
+export const DOC_AI_PARTIAL_OCR_NOTE =
+  "Some resume pages were partially scanned by OCR; missing items will be verified live on the call.";
+
+/**
+ * Appends a factual extraction note onto `CandidateFacts.extractionNotes` without
+ * dropping existing notes or duplicating identical text.
+ */
+export function appendExtractionNote(
+  existing: string | null | undefined,
+  note: string,
+): string {
+  const cleanNote = sanitizeValue(note, 180);
+  const cleanExisting = sanitizeValue(existing, 160);
+  if (!cleanExisting) return cleanNote;
+  if (!cleanNote || cleanExisting.toLowerCase().includes(cleanNote.toLowerCase())) {
+    return cleanExisting;
+  }
+  return `${cleanExisting} ${cleanNote}`;
+}

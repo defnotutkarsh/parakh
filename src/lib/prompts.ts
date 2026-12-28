@@ -998,11 +998,15 @@ export function buildPrismStageGateState(params: {
 
 /**
  * Sarvam Prism Scorecard calibrated rubric questions.
+ * Optionally batches `choice` questions (`crit_<criterionId>`) for `"unknown"`
+ * required flags into the same Prism forward pass as a fallback if 105B audit
+ * fails or leaves a required criterion `"unknown"`.
  */
 export function buildPrismScorecardQuestions(
   stage2Enabled: boolean,
+  unknownRequiredFlags?: PolicyFlag[],
 ): Record<string, PrismQuestionDef> {
-  return {
+  const questions: Record<string, PrismQuestionDef> = {
     role_fit: {
       type: "score",
       instructions:
@@ -1041,6 +1045,26 @@ export function buildPrismScorecardQuestions(
       ],
     },
   };
+
+  if (Array.isArray(unknownRequiredFlags)) {
+    for (const flag of unknownRequiredFlags) {
+      if (flag.required === false || flag.status !== "unknown") continue;
+      const critId = cleanInline(flag.criterionId, 60);
+      if (!critId) continue;
+      const label = cleanInline(flag.label, 80) || critId;
+      questions[`crit_${critId}`] = {
+        type: "choice",
+        instructions: `Based strictly on what the candidate explicitly stated on this call, determine whether the required criterion "${label}" was confirmed met, explicitly unmet, or left unverified.`,
+        criteria: {
+          met: "Candidate explicitly confirmed meeting this required criterion during the call",
+          unmet: "Candidate explicitly stated they cannot or do not meet this required criterion",
+          unverified: "Criterion was not clearly discussed or remains ambiguous on the call",
+        },
+      };
+    }
+  }
+
+  return questions;
 }
 
 export function buildPrismScorecardState(params: {

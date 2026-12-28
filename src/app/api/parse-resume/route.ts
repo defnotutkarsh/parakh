@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 import {
+  appendExtractionNote,
   chooseHonorific,
+  DOC_AI_PARTIAL_OCR_NOTE,
   evaluateCandidatePolicy,
   formatIstDate,
   MAX_PROBE_LINE,
@@ -46,21 +48,26 @@ const ALLOWED_MIME_PREFIXES = [
   "text/plain",
 ];
 
+interface CachedDocAiOcr {
+  text: string;
+  partiallyCompleted: boolean;
+}
+
 const parseCache = new Map<string, CandidateRecord>();
 // Decoupled raw Doc AI OCR cache keyed by fileHash so JD edits reuse OCR with 0 Doc AI credits.
-const docAiOcrCache = new Map<string, string>();
+const docAiOcrCache = new Map<string, CachedDocAiOcr>();
 
-function setBoundedDocAiCache(fileHash: string, text: string): void {
+function setBoundedDocAiCache(fileHash: string, entry: CachedDocAiOcr): void {
   if (docAiOcrCache.has(fileHash)) {
     docAiOcrCache.delete(fileHash);
   } else if (docAiOcrCache.size >= CACHE_LIMIT) {
     const oldestKey = docAiOcrCache.keys().next().value;
     if (oldestKey) docAiOcrCache.delete(oldestKey);
   }
-  docAiOcrCache.set(fileHash, text);
+  docAiOcrCache.set(fileHash, entry);
 }
 
-function getBoundedDocAiCache(fileHash: string): string | null {
+function getBoundedDocAiCache(fileHash: string): CachedDocAiOcr | null {
   const hit = docAiOcrCache.get(fileHash);
   if (!hit) return null;
   docAiOcrCache.delete(fileHash);
@@ -334,6 +341,7 @@ export async function POST(request: Request) {
 
     // 1. Extract plain resume text (decoupled fileHash OCR cache -> Sarvam Doc AI; UTF-8 for .txt)
     let resumeText = "";
+    let partiallyCompleted = false;
     let docAiMs = 0;
     const isPlainText =
       getExtension(fileName) === ".txt" ||
@@ -344,7 +352,8 @@ export async function POST(request: Request) {
     } else {
       const cachedOcr = getBoundedDocAiCache(fileHash);
       if (cachedOcr) {
-        resumeText = cachedOcr;
+        resumeText = cachedOcr.text;
+        partiallyCompleted = cachedOcr.partiallyCompleted;
         docAiMs = 0;
       } else {
         const docRes = await sarvamParseDocument({
@@ -354,9 +363,10 @@ export async function POST(request: Request) {
           apiKey: byokHeader,
         });
         resumeText = docRes.data.text;
+        partiallyCompleted = docRes.data.partiallyCompleted;
         docAiMs = docRes.latencyMs;
         if (resumeText) {
-          setBoundedDocAiCache(fileHash, resumeText);
+          setBoundedDocAiCache(fileHash, { text: resumeText, partiallyCompleted });
         }
       }
     }
@@ -390,6 +400,12 @@ export async function POST(request: Request) {
       "Resume Facts Extractor (105B)",
     );
     const facts = normalizeExtractedFacts(parsedFactsRaw, compiledJd);
+    if (partiallyCompleted) {
+      facts.extractionNotes = appendExtractionNote(
+        facts.extractionNotes,
+        DOC_AI_PARTIAL_OCR_NOTE,
+      );
+    }
 
     // 3. Pure deterministic phone normalization + 3-valued policy evaluation
     const phoneResult = normalizeIndianPhone(facts.phone);

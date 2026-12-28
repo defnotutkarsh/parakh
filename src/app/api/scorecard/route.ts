@@ -1,10 +1,12 @@
 import {
+  applyPrismCriterionFallback,
   computeDeterministicVerdict,
   countCandidateTurns,
   MIN_CANDIDATE_TURNS_FOR_VERDICT,
   normalizeThreeValued,
   reconcileCandidateCriteria,
   sanitizeValue,
+  type PrismCriterionSignal,
 } from "@/lib/policy";
 import {
   buildPrismScorecardQuestions,
@@ -17,6 +19,7 @@ import {
   extractJsonFromLlm,
   getByokHeader,
   handleRouteError,
+  prismChoiceProbability,
   prismConfidenceFloat,
   prismProbabilitiesArray,
   prismScoreToPct,
@@ -209,8 +212,11 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Run calibrated Sarvam Prism rubric + Sarvam 105B verbatim quote audit in parallel
+    // 2. Run calibrated Sarvam Prism rubric (+ unknown required criterion fallback) + Sarvam 105B verbatim quote audit in parallel
     // Promise.allSettled guarantees a 105B hiccup never drops the calibrated Prism scorecard.
+    const unknownRequiredFlags = flags.filter(
+      (f) => f.required !== false && f.status === "unknown",
+    );
     const [prismSettled, quotesSettled] = await Promise.allSettled([
       sarvamPrism({
         state: buildPrismScorecardState({
@@ -220,7 +226,7 @@ export async function POST(request: Request) {
           transcript,
           stageReached,
         }),
-        questions: buildPrismScorecardQuestions(stage2Enabled),
+        questions: buildPrismScorecardQuestions(stage2Enabled, unknownRequiredFlags),
         apiKey: byokHeader,
       }),
       sarvamChat({
@@ -288,6 +294,21 @@ export async function POST(request: Request) {
       // 105B timed out or errored — preserve full Prism scorecard with verbatim fallback quotes
       quotes = groundVerbatimQuotes([], transcript);
       updatedFlags = flags;
+    }
+
+    // Apply Prism choice fallback ONLY when 105B failed or left an unknown required criterion unchanged
+    if (unknownRequiredFlags.length > 0) {
+      const prismSignals: Record<string, PrismCriterionSignal> = {};
+      for (const flag of unknownRequiredFlags) {
+        const answer = pAnswers[`crit_${flag.criterionId}`];
+        if (answer?.type === "choice") {
+          prismSignals[flag.criterionId] = {
+            choice: answer.choice,
+            probability: prismChoiceProbability(answer, answer.choice),
+          };
+        }
+      }
+      updatedFlags = applyPrismCriterionFallback(updatedFlags, prismSignals);
     }
 
     // 3. Deterministic policy verdict

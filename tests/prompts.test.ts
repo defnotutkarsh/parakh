@@ -216,12 +216,32 @@ describe("prompts natural-voice invariants", () => {
     }
 
     const sc = buildPrismScorecardQuestions(true);
+    assert.deepEqual(Object.keys(sc), ["role_fit", "communication", "applied_round"]);
     assert.equal(sc.role_fit.type, "score");
     assert.equal(sc.communication.type, "score");
     assert.equal(sc.applied_round.type, "score");
     assertBehavioralAnchors(sc.role_fit.criteria, "role_fit");
     assertBehavioralAnchors(sc.communication.criteria, "communication");
     assertBehavioralAnchors(sc.applied_round.criteria, "applied_round");
+
+    const scWithUnknown = buildPrismScorecardQuestions(true, [
+      { criterionId: "bengaluru_onsite", label: "Bengaluru on-site", status: "unknown", evidence: "", required: true },
+      { criterionId: "outbound_exp", label: "Outbound exp", status: "true", evidence: "2 yrs", required: true },
+      { criterionId: "crm_optional", label: "CRM tool", status: "unknown", evidence: "", required: false },
+    ]);
+    assert.deepEqual(Object.keys(scWithUnknown), [
+      "role_fit",
+      "communication",
+      "applied_round",
+      "crit_bengaluru_onsite",
+    ]);
+    assert.equal(scWithUnknown.crit_bengaluru_onsite.type, "choice");
+    assert.deepEqual(Object.keys(scWithUnknown.crit_bengaluru_onsite.criteria), [
+      "met",
+      "unmet",
+      "unverified",
+    ]);
+    assert.equal(/e\.g\./i.test(scWithUnknown.crit_bengaluru_onsite.instructions), false);
   });
 
   it("keeps Stage 1 system prompt byte-for-byte immutable across turns for 105B KV caching", () => {

@@ -10,6 +10,8 @@ import type {
 
 type PolicyModule = typeof import("../src/lib/policy");
 const {
+  appendExtractionNote,
+  applyPrismCriterionFallback,
   buildDualCampaignRows,
   buildTurnKeyterms,
   chooseHonorific,
@@ -17,6 +19,7 @@ const {
   computePolicyMatchPct,
   computePrismScorePct,
   decideRetry,
+  DOC_AI_PARTIAL_OCR_NOTE,
   escapeFormulaSafeCsvCell,
   evaluateCandidatePolicy,
   extractPrismScoreProbabilities,
@@ -24,6 +27,7 @@ const {
   isOffTopicForStage,
   normalizeIndianPhone,
   normalizeThreeValued,
+  PRISM_CRITERION_FALLBACK_MIN_PROB,
   reconcileCandidateCriteria,
   sanitizeValue,
   shouldStartStage2,
@@ -634,5 +638,51 @@ describe("buildTurnKeyterms", () => {
     });
     assert.equal(clampedOnly[0].length, 64);
     assert.equal(clampedOnly[1].length, 64);
+  });
+});
+
+describe("Scorecard Prism criterion fallback & Doc AI partial OCR note", () => {
+  it("applies Prism fallback ONLY to unknown required criteria at >=0.80 probability without overwriting 105B outcomes", () => {
+    assert.equal(PRISM_CRITERION_FALLBACK_MIN_PROB, 0.8);
+
+    const postAuditFlags: PolicyFlag[] = [
+      { criterionId: "onsite", label: "Bengaluru on-site", status: "unknown", evidence: "Not stated", required: true },
+      { criterionId: "shift", label: "6-day shift", status: "unknown", evidence: "Not stated", required: true },
+      { criterionId: "commute", label: "Own commute", status: "unknown", evidence: "Not stated", required: true },
+      { criterionId: "exp", label: "1+ yr outbound", status: "true", evidence: "105B verified 2 yrs", required: true },
+      { criterionId: "crm", label: "CRM tool", status: "unknown", evidence: "Optional", required: false },
+    ];
+
+    const updated = applyPrismCriterionFallback(postAuditFlags, {
+      onsite: { choice: "met", probability: 0.84 },
+      shift: { choice: "unmet", probability: 0.8 },
+      commute: { choice: "met", probability: 0.79 },
+      exp: { choice: "unmet", probability: 0.99 },
+      crm: { choice: "met", probability: 0.95 },
+    });
+
+    assert.equal(updated[0].status, "true");
+    assert.match(updated[0].evidence, /Prism fallback/);
+    assert.equal(updated[1].status, "false");
+    assert.match(updated[1].evidence, /Prism fallback/);
+    // Below 0.80 threshold remains unknown
+    assert.equal(updated[2].status, "unknown");
+    // Already resolved by 105B is NEVER overwritten by Prism fallback
+    assert.equal(updated[3].status, "true");
+    assert.equal(updated[3].evidence, "105B verified 2 yrs");
+    // Optional unknown flag is not modified
+    assert.equal(updated[4].status, "unknown");
+  });
+
+  it("appends Doc AI partially_completed OCR note cleanly without duplicating", () => {
+    const fresh = appendExtractionNote(null, DOC_AI_PARTIAL_OCR_NOTE);
+    assert.equal(fresh, DOC_AI_PARTIAL_OCR_NOTE);
+
+    const combined = appendExtractionNote("Scanned PDF rotated 90 deg.", DOC_AI_PARTIAL_OCR_NOTE);
+    assert.ok(combined.startsWith("Scanned PDF rotated 90 deg. "));
+    assert.ok(combined.includes(DOC_AI_PARTIAL_OCR_NOTE));
+
+    const deduped = appendExtractionNote(combined, DOC_AI_PARTIAL_OCR_NOTE);
+    assert.equal(deduped, combined);
   });
 });

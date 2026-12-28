@@ -701,7 +701,15 @@ export async function sarvamParseDocument(params: {
   languageCode?: string;
   apiKey?: string | null;
   maxDurationMs?: number;
-}): Promise<TimedResult<{ jobId: string; text: string; pageCount: number; rawResults: unknown }>> {
+}): Promise<
+  TimedResult<{
+    jobId: string;
+    text: string;
+    pageCount: number;
+    partiallyCompleted: boolean;
+    rawResults: unknown;
+  }>
+> {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
   const headers = { "api-subscription-key": key };
@@ -789,8 +797,9 @@ export async function sarvamParseDocument(params: {
   });
 
   const { text, pageCount } = extractDocAiText(rawResults);
+  const partiallyCompleted = lastState === "partially_completed";
   return {
-    data: { jobId, text, pageCount, rawResults },
+    data: { jobId, text, pageCount, partiallyCompleted, rawResults },
     latencyMs: Math.round(performance.now() - t0),
   };
 }
