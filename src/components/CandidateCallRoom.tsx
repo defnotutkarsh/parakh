@@ -136,9 +136,9 @@ function CandidateBrandMark() {
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 24 24"
-      width="20"
-      height="20"
-      className="w-5 h-5 shrink-0"
+      width="36"
+      height="36"
+      className="h-[30px] w-[30px] shrink-0 sm:h-9 sm:w-9"
       aria-hidden="true"
     >
       <rect width="24" height="24" rx="6" fill="#C25934" />
@@ -258,12 +258,12 @@ export function CandidateCallRoom({
         <header className="flex flex-wrap items-center justify-between gap-2 px-1">
           <div className="inline-flex items-center">
             <CandidateBrandMark />
-            <span className="font-display text-base font-bold tracking-[-0.02em] text-ink ml-2 leading-none">
+            <span className="font-display text-[22px] sm:text-[28px] font-bold tracking-[-0.03em] text-ink ml-2.5 sm:ml-3 leading-none">
               Parakh
             </span>
             <span
               lang="hi"
-              className="text-brand-text text-xs font-medium ml-1.5 tracking-normal leading-relaxed"
+              className="text-brand-text text-base sm:text-xl font-medium ml-1.5 sm:ml-2 tracking-normal leading-relaxed"
             >
               परख
             </span>

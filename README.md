@@ -74,7 +74,7 @@ flowchart LR
     STT -->|"Transcript"| PRISM["Sarvam Prism (/v2/systemone)"]
     STT -->|"Transcript + Stage Gate"| LLM2["Sarvam 105B Conversations (KV Cached)"]
     LLM2 -->|"Reply"| TTS["Bulbul v4 Flash (/text-to-speech MP3)"]
-    TTS -->|"Audio + AI Inspector"| UI
+    TTS -->|"Audio + Model settings"| UI
     UI -->|"POST /api/scorecard"| SC["Sarvam Prism + 105B Quotes + policy.ts"]
     UI -->|"POST /api/translate (1-Click)"| TRANS["Mayura / Sarvam Translate (/translate)"]
     TRANS -->|"Translated Brief / Transcript / Scorecard"| UI
@@ -89,7 +89,7 @@ flowchart LR
 | 5 | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`, MP3) | Natural voices across 10 Indian languages, Hinglish & English (`3.761/5.0` mean UTMOS22 MOS, `570-988ms` live, `0ms` LRU hit, `enable_preprocessing: false`) |
 | 6 | **Mayura / Sarvam Translate** | `POST /translate` (`mayura:v1`, `sarvam-translate:v1`) | 1-click translation for JD briefs, live/saved transcripts, and scorecards across English and 10 Indian languages (`auto` detection, 64-entry demo LRU cache) |
 
-> **Demo Protection & BYOK:** The public demo includes a guarded per-IP rate limit, 8-turn/call cap, and a `0`-credit pre-cached sample flow. Judges and power users can enter their own Sarvam key in the in-memory **AI Inspector & API Key (BYOK)** drawer (`x-sarvam-key`, never written to `localStorage`) for 14-turn calls.
+> **Demo Protection & BYOK:** The public demo includes a guarded per-IP rate limit, 8-turn/call cap, and a `0`-credit pre-cached sample flow. Judges and power users can enter their own Sarvam key in the in-memory **Model settings** panel (`x-sarvam-key`, never written to `localStorage`) for 14-turn calls.
 
 ---
 

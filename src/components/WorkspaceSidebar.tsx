@@ -170,10 +170,10 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps) {
         >
           <svg
             viewBox="0 0 32 32"
-            width="28"
-            height="28"
+            width="34"
+            height="34"
             aria-hidden="true"
-            className="h-7 w-7 shrink-0"
+            className="h-[34px] w-[34px] shrink-0"
           >
             <rect width="32" height="32" rx="8" fill="#C25934" />
             <path
@@ -184,10 +184,10 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps) {
             />
           </svg>
           <span className="inline-flex items-baseline gap-1.5">
-            <span className="font-display text-xl font-bold tracking-[-0.02em]">
+            <span className="font-display text-2xl font-bold tracking-[-0.03em]">
               Parakh
             </span>
-            <span lang="hi" className="text-sm font-medium text-side-brand">
+            <span lang="hi" className="text-base font-medium text-side-brand">
               परख
             </span>
           </span>
@@ -333,7 +333,7 @@ export function WorkspaceSidebar(props: WorkspaceSidebarProps) {
           className={`${ROW} min-h-10 text-side-soft hover:bg-side-raised hover:text-side-ink`}
         >
           <SlidersHorizontal className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="flex-1">AI inspector and API key</span>
+          <span className="flex-1">Model settings</span>
           {byokActive && (
             <span className="text-xs font-medium text-side-good">Key on</span>
           )}

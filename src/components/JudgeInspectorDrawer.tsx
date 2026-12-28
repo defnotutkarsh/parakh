@@ -552,18 +552,18 @@ function JudgeInspectorDrawerPanel({
                 id={titleId}
                 className="font-display text-lg font-bold tracking-[-0.02em] text-ink"
               >
-                AI Inspector & API Key
+                Model settings
               </h2>
             </div>
             <p className="mt-0.5 text-xs text-ink-secondary leading-relaxed">
-              Sarvam AI 6-API telemetry, Prism signals, and memory-only BYOK.
+              Your Sarvam API key, the AI models in use, and live call data.
             </p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close AI Inspector"
+            aria-label="Close model settings"
             className="p-2 rounded-lg text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" aria-hidden="true" />

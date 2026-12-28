@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRight, Check, HelpCircle, Mic, Settings } from "lucide-react";
+import { ArrowRight, Check, HelpCircle, Mic, SlidersHorizontal } from "lucide-react";
 import { AshaIntroPanel } from "@/components/AshaIntroPanel";
 import type { LanguageMode } from "@/lib/types";
 
@@ -17,9 +17,9 @@ function ParakhAcousticMark() {
     <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 24 24"
-      width="24"
-      height="24"
-      className="w-6 h-6 shrink-0"
+      width="36"
+      height="36"
+      className="h-[30px] w-[30px] shrink-0 sm:h-9 sm:w-9"
       aria-hidden="true"
     >
       <rect width="24" height="24" rx="6" fill="#C25934" />
@@ -51,17 +51,17 @@ export function FrontDoor({
 
   return (
     <div className="min-h-screen bg-canvas text-ink flex flex-col overflow-x-clip">
-      {/* Slim 1-row h-16 Marketing Header */}
+      {/* One-row marketing header */}
       <header className="sticky top-0 z-30 border-b border-line bg-canvas/90 backdrop-blur-sm">
-        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-2">
+        <div className="max-w-6xl mx-auto px-4 sm:px-6 h-16 sm:h-20 flex items-center justify-between gap-2">
           <div className="flex items-center min-w-0">
             <ParakhAcousticMark />
-            <span className="font-display text-[19px] font-bold tracking-[-0.02em] text-ink ml-2.5 leading-none">
+            <span className="font-display text-[22px] sm:text-[28px] font-bold tracking-[-0.03em] text-ink ml-2.5 sm:ml-3 leading-none">
               Parakh
             </span>
             <span
               lang="hi"
-              className="text-brand-text text-sm font-medium ml-1.5 tracking-normal leading-relaxed"
+              className="text-brand-text text-base sm:text-xl font-medium ml-1.5 sm:ml-2 tracking-normal leading-relaxed"
             >
               परख
             </span>
@@ -69,37 +69,35 @@ export function FrontDoor({
 
           <nav
             aria-label="Primary navigation"
-            className="flex items-center gap-1 sm:gap-2 shrink-0"
+            className="flex items-center gap-1 md:gap-2 shrink-0"
           >
             <button
               type="button"
               onClick={onOpenRecruiter}
-              className="rounded-lg px-2.5 sm:px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden sm:block rounded-lg px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span className="sm:hidden">Workspace</span>
-              <span className="hidden sm:inline">Recruiter Workspace</span>
+              <span className="md:hidden">Workspace</span>
+              <span className="hidden md:inline">Recruiter Workspace</span>
             </button>
             <button
               type="button"
               onClick={onTryLiveCall}
-              className="rounded-lg px-2.5 sm:px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap"
+              className="hidden sm:block rounded-lg px-3 py-2 text-sm font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap"
             >
-              <span className="sm:hidden">Demo</span>
-              <span className="hidden sm:inline">Candidate Demo</span>
+              <span className="md:hidden">Demo</span>
+              <span className="hidden md:inline">Candidate Demo</span>
             </button>
             <button
               type="button"
               onClick={onOpenInspector}
-              aria-label="AI Inspector & API Key"
-              title="AI Inspector & API Key"
-              className="relative inline-flex items-center justify-center w-9 h-9 rounded-lg text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer shrink-0"
+              className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-line-strong bg-white px-3 max-[349px]:px-2.5 sm:ml-1 sm:px-3.5 text-sm font-semibold text-ink hover:bg-subtle transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
-              <Settings className="w-4 h-4" />
+              <SlidersHorizontal className="h-4 w-4 max-[349px]:hidden" aria-hidden="true" />
+              Model settings
               {byokActive && (
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-success ring-2 ring-canvas"
-                />
+                <span className="h-2 w-2 rounded-full bg-success">
+                  <span className="sr-only">Your API key is on</span>
+                </span>
               )}
             </button>
           </nav>
