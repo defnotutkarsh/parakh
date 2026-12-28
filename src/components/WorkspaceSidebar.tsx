@@ -26,6 +26,7 @@ import {
   slugifyFileName,
   triggerCsvDownload,
 } from "@/lib/client/csv";
+import { isCallScoreMissing } from "@/lib/policy";
 import type {
   CandidateRecord,
   CandidateStatus,
@@ -92,7 +93,7 @@ function getStatusLine(candidate: CandidateRecord): string {
       return `${label}, call too short`;
     }
     const fit = candidate.scorecard.scores.roleFit;
-    return Number.isFinite(fit)
+    return Number.isFinite(fit) && !isCallScoreMissing(candidate.scorecard, "roleFit")
       ? `${label}, role fit ${Math.max(0, Math.min(100, Math.round(fit)))}/100`
       : label;
   }

@@ -14,6 +14,7 @@ const {
   buildPrismStageGateQuestions,
   buildPrismStageGateState,
   buildResumeExtractionMessages,
+  buildScorecardQuotesMessages,
   buildStage1SystemPrompt,
   buildStage1TurnDirective,
   buildStage2IsolatedSystemPrompt,
@@ -451,6 +452,17 @@ describe("prompts natural-voice invariants", () => {
 
     const stage2GateQs = buildPrismStageGateQuestions(true, 2);
     assert.match(stage2GateQs.off_topic_guard.instructions, /Domain-specific.*ON-TOPIC/i);
+  });
+
+  it("asks the scorecard audit to separate a refusal from an experience gap", () => {
+    const [system] = buildScorecardQuotesMessages({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidateName: "Vikram Singh",
+      flags: SAMPLE_CANDIDATES[2].flags,
+      transcript: [],
+    });
+    assert.match(system.content, /"refused": true \| false/);
+    assert.match(system.content, /experience or a skill is NEVER a refusal/);
   });
 
   it("maps all 12 language modes to exact resume extraction scripts and uses script-safe spokenName in openers", () => {

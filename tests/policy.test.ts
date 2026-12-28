@@ -24,8 +24,11 @@ const {
   escapeFormulaSafeCsvCell,
   evaluateCandidatePolicy,
   extractPrismScoreProbabilities,
+  findMissingCallScores,
   formatIstDate,
+  isCallScoreMissing,
   isOffTopicForStage,
+  mergeUpdatedFlags,
   normalizeIndianPhone,
   normalizeThreeValued,
   PRISM_CRITERION_FALLBACK_MIN_PROB,
@@ -276,10 +279,10 @@ describe("computeDeterministicVerdict", () => {
     assert.equal(verdictToCandidateStatus(out.verdict), "Shortlisted");
   });
 
-  it("returns REJECT when a required criterion is confirmed false", () => {
+  it("returns REJECT when the candidate refuses a required criterion on the call", () => {
     const failedFlags: PolicyFlag[] = [
       { criterionId: "outbound_exp", label: "Outbound exp", status: "true", evidence: "2 yrs", required: true },
-      { criterionId: "bengaluru_onsite", label: "Bengaluru on-site", status: "false", evidence: "Refused on-site", required: true },
+      { criterionId: "bengaluru_onsite", label: "Bengaluru on-site", status: "false", evidence: "Refused on-site", required: true, refusedOnCall: true },
     ];
     const out = computeDeterministicVerdict({
       flags: failedFlags,
@@ -306,6 +309,127 @@ describe("computeDeterministicVerdict", () => {
     });
     assert.equal(out.verdict, "HOLD");
     assert.ok(computePolicyMatchPct(unknownFlags) > 50);
+  });
+});
+
+describe("fair-chance verdicts: gaps and missing scores never auto-reject", () => {
+  const vikram = SAMPLE_CANDIDATES.find((c) => c.id === "sample-vikram-singh");
+  assert.ok(vikram);
+  const callTurns: TranscriptTurn[] = [
+    { role: "candidate", text: "I have only four months of calling experience.", stage: 1, turnNumber: 1 },
+    { role: "candidate", text: "I kept all 30 sponsors in a Google Sheet.", stage: 1, turnNumber: 2 },
+    { role: "candidate", text: "I will set it up today and call you on Tuesday.", stage: 2, turnNumber: 3 },
+  ];
+  // Everything is verified on the call except the 1+ year experience gap.
+  const gapFlags: PolicyFlag[] = vikram.flags.map((f) =>
+    f.criterionId === "outbound_experience" ? f : { ...f, status: "true" },
+  );
+  const judge = (
+    scores: { roleFit: number; communication: number; appliedRound: number },
+    extra: Partial<Parameters<typeof computeDeterministicVerdict>[0]> = {},
+  ) =>
+    computeDeterministicVerdict({
+      flags: vikram.flags,
+      updatedFlags: gapFlags,
+      scores,
+      transcript: callTurns,
+      stage2Enabled: true,
+      stageReached: 2,
+      ...extra,
+    });
+
+  it("holds an honest fresher with a strong call for a human decision", () => {
+    const out = judge({ roleFit: 36, communication: 84, appliedRound: 82 });
+    assert.equal(out.verdict, "HOLD");
+    assert.match(out.policyReasons[0], /1\+ yr outbound calling/);
+    assert.match(out.policyReasons.join(" "), /your decision/);
+  });
+
+  it("does not let a low role fit reject a fresher who proved the skill in Stage 2", () => {
+    // Role fit is marked down for the same gap, so it must not count twice.
+    assert.equal(judge({ roleFit: 25, communication: 84, appliedRound: 82 }).verdict, "HOLD");
+    // Without a strong practical round the role fit floor still applies.
+    assert.equal(judge({ roleFit: 25, communication: 84, appliedRound: 50 }).verdict, "REJECT");
+    // No gap to explain it: the floor applies as before.
+    const noGap = gapFlags.map((f): PolicyFlag => ({ ...f, status: "true" }));
+    assert.equal(
+      judge({ roleFit: 25, communication: 84, appliedRound: 82 }, { updatedFlags: noGap }).verdict,
+      "REJECT",
+    );
+  });
+
+  it("still rejects a gap with a weak call, and never shortlists one automatically", () => {
+    const weak = judge({ roleFit: 36, communication: 40, appliedRound: 30 });
+    assert.equal(weak.verdict, "REJECT");
+    assert.match(weak.policyReasons.join(" "), /below threshold/);
+    assert.equal(judge({ roleFit: 95, communication: 95, appliedRound: 95 }).verdict, "HOLD");
+  });
+
+  it("holds instead of rejecting when the model returns no usable score", () => {
+    const passFlags = gapFlags.map((f): PolicyFlag => ({ ...f, status: "true" }));
+    const missing = findMissingCallScores({});
+    assert.deepEqual(missing, ["roleFit", "communication", "appliedRound"]);
+    const out = judge(
+      { roleFit: 0, communication: 0, appliedRound: 0 },
+      { updatedFlags: passFlags, missingScores: missing },
+    );
+    assert.equal(out.verdict, "HOLD");
+    assert.equal(out.candidateStatus, "Hold");
+    assert.match(out.policyReasons[0], /could not be scored/i);
+
+    // One missing score is enough to stop an automatic decision.
+    assert.equal(
+      judge(
+        { roleFit: 90, communication: 0, appliedRound: 90 },
+        { updatedFlags: passFlags, missingScores: ["communication"] },
+      ).verdict,
+      "HOLD",
+    );
+    // A real zero is a real reading and still rejects.
+    assert.equal(
+      judge({ roleFit: 0, communication: 0, appliedRound: 0 }, { updatedFlags: passFlags }).verdict,
+      "REJECT",
+    );
+    // The practical score is unused when Stage 2 is off, so missing it changes nothing.
+    assert.equal(
+      judge(
+        { roleFit: 90, communication: 90, appliedRound: 0 },
+        { updatedFlags: passFlags, stage2Enabled: false, missingScores: ["appliedRound"] },
+      ).verdict,
+      "SHORTLIST",
+    );
+  });
+
+  it("detects malformed score answers without flagging a genuine zero", () => {
+    assert.deepEqual(
+      findMissingCallScores({
+        role_fit: { type: "score", score: 0 },
+        communication: { type: "score", score: "3" },
+        applied_round: { type: "noul", noul: 0.9 },
+      }),
+      ["communication", "appliedRound"],
+    );
+    assert.equal(isCallScoreMissing({ missingScores: ["roleFit"] }, "roleFit"), true);
+    assert.equal(isCallScoreMissing({ missingScores: ["roleFit"] }, "communication"), false);
+    assert.equal(isCallScoreMissing({ shortCallGuardTriggered: true }, "communication"), true);
+    assert.equal(isCallScoreMissing({}, "roleFit"), false);
+  });
+
+  it("marks a refusal only when the audit says so and the criterion is false", () => {
+    const merged = mergeUpdatedFlags(vikram.flags, {
+      outbound_experience: { status: "false", evidence: "Four months only", refused: false },
+      bengaluru_onsite_shift: { status: "false", evidence: "Wants remote work", refused: true },
+      bilingual_fluency: { status: "true", evidence: "Spoke clearly", refused: true },
+      objection_crm: { status: "false", evidence: "Never used one", refused: "yes" },
+    });
+    const refused = merged.filter((f) => f.refusedOnCall).map((f) => f.criterionId);
+    assert.deepEqual(refused, ["bengaluru_onsite_shift"]);
+
+    // A later call where they agree clears the earlier refusal.
+    const cleared = mergeUpdatedFlags(merged, {
+      bengaluru_onsite_shift: { status: "true", evidence: "Now agrees" },
+    });
+    assert.equal(cleared.some((f) => f.refusedOnCall), false);
   });
 });
 

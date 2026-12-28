@@ -1123,11 +1123,12 @@ RULES
   * Only change a paperStatus when the candidate clearly confirmed or contradicted it on the call.
   * If never discussed on the call, keep the paperStatus unchanged.
   * Never guess or collapse "unknown" to "false".
+  * Set "refused" to true ONLY when the candidate said on this call that they will not or cannot accept a condition of the job, such as its location, shift, travel, or joining date. Lacking experience or a skill is NEVER a refusal: keep "refused" false.
 - Output ONLY valid JSON (no markdown fences):
 {
   "quotes": ["verbatim candidate quote"],
   "criterionUpdates": {
-    "<criterionId>": { "status": "true" | "false" | "unknown", "evidence": "short factual basis" }
+    "<criterionId>": { "status": "true" | "false" | "unknown", "evidence": "short factual basis", "refused": true | false }
   }
 }`,
     },

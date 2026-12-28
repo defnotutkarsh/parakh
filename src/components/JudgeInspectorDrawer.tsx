@@ -25,6 +25,7 @@ import {
   BYOK_MAX_TURNS,
   DEMO_MAX_TURNS,
   LANGUAGE_PRESETS,
+  type CallScoreKey,
   type HealthResponse,
   type LanguageMode,
   type LatencyBreakdown,
@@ -40,6 +41,7 @@ import {
   telephonyDialApi,
   type TelephonyByokConfig,
 } from "@/lib/client/api";
+import { isCallScoreMissing } from "@/lib/policy";
 
 export interface JudgeInspectorDrawerProps {
   open: boolean;
@@ -115,7 +117,8 @@ function ProbabilityHistogram({
 }: {
   label: string;
   bins: number[];
-  scorePct: number;
+  /** `null` when the model returned no score. */
+  scorePct: number | null;
   confidence?: number;
   accentColor: string;
 }) {
@@ -127,7 +130,7 @@ function ProbabilityHistogram({
   const peakIndex = maxBin > 0 ? safeBins.indexOf(maxBin) : -1;
   const peakPct = Math.round(maxBin * 100);
   const confPct =
-    typeof confidence === "number" && Number.isFinite(confidence)
+    scorePct !== null && typeof confidence === "number" && Number.isFinite(confidence)
       ? Math.round(clampUnit(confidence) * 100)
       : null;
 
@@ -141,7 +144,7 @@ function ProbabilityHistogram({
         <div className="flex items-center gap-2 min-w-0">
           <span className="text-xs font-semibold text-ink">{label}</span>
           <span className="font-mono text-xs font-medium text-ink tabular-nums">
-            {clampPct(scorePct)}/100
+            {scorePct === null ? "Not scored" : `${clampPct(scorePct)}/100`}
           </span>
         </div>
         {confPct !== null && (
@@ -492,6 +495,8 @@ function JudgeInspectorDrawerPanel({
 
   // Section D — Prism Calibrated Probability Distributions
   const probs = scorecard?.probabilities;
+  const callScorePct = (key: CallScoreKey): number | null =>
+    scorecard && !isCallScoreMissing(scorecard, key) ? scorecard.scores[key] : null;
   const hasProbabilities = Boolean(
     probs &&
       (probs.roleFit?.length === 5 ||
@@ -1105,21 +1110,21 @@ function JudgeInspectorDrawerPanel({
                 <ProbabilityHistogram
                   label="Role Fit"
                   bins={probs.roleFit}
-                  scorePct={scorecard.scores.roleFit}
+                  scorePct={callScorePct("roleFit")}
                   confidence={scorecard.confidences?.roleFit}
                   accentColor="#C25934"
                 />
                 <ProbabilityHistogram
                   label="Communication"
                   bins={probs.communication}
-                  scorePct={scorecard.scores.communication}
+                  scorePct={callScorePct("communication")}
                   confidence={scorecard.confidences?.communication}
                   accentColor="#1F6E4A"
                 />
                 <ProbabilityHistogram
                   label="Applied Round"
                   bins={probs.appliedRound}
-                  scorePct={scorecard.scores.appliedRound}
+                  scorePct={callScorePct("appliedRound")}
                   confidence={scorecard.confidences?.appliedRound}
                   accentColor="#1F6E4A"
                 />

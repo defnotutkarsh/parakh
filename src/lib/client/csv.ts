@@ -1,5 +1,6 @@
 import { getRetryReason, isRetryCandidate } from "@/lib/client/campaigns";
-import type { CandidateRecord } from "@/lib/types";
+import { isCallScoreMissing } from "@/lib/policy";
+import type { CallScoreKey, CandidateRecord } from "@/lib/types";
 
 const E164_PHONE_RE = /^\+\d{8,15}$/;
 const FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
@@ -20,6 +21,13 @@ export function escapeCsvCell(raw: string | number | null | undefined): string {
     return `"${safe.replace(/"/g, '""')}"`;
   }
   return safe;
+}
+
+/** Blank when there is no reading, so a spreadsheet never averages in a false 0. */
+function callScoreCell(candidate: CandidateRecord, key: CallScoreKey): number | "" {
+  const { scorecard } = candidate;
+  if (!scorecard || isCallScoreMissing(scorecard, key)) return "";
+  return Math.round(scorecard.scores[key]);
 }
 
 function toCsvRow(cells: Array<string | number | null | undefined>): string {
@@ -73,9 +81,9 @@ export function buildResultsCsv(
       c.fileName,
       c.status,
       c.scorecard?.verdict ?? "UNSCREENED",
-      c.scorecard ? Math.round(c.scorecard.scores.roleFit) : "",
-      c.scorecard ? Math.round(c.scorecard.scores.communication) : "",
-      c.scorecard ? Math.round(c.scorecard.scores.appliedRound) : "",
+      callScoreCell(c, "roleFit"),
+      callScoreCell(c, "communication"),
+      callScoreCell(c, "appliedRound"),
       c.scorecard ? Math.round(c.scorecard.scores.policyMatch) : "",
       trueFlags,
       unknownFlags,

@@ -7,6 +7,7 @@
  * policy flags, probe generation, short-call guards, and final auditable verdicts.
  */
 import type {
+  CallScoreKey,
   CandidateFacts,
   CandidateGender,
   CandidateRecord,
@@ -330,9 +331,74 @@ export interface DeterministicVerdictInput {
     communication: number;
     appliedRound: number;
   };
+  /** Scores the model failed to return; their value in `scores` must not be judged. */
+  missingScores?: CallScoreKey[];
   transcript: TranscriptTurn[];
   stage2Enabled: boolean;
   stageReached: InterviewStage;
+}
+
+const CALL_SCORE_LABELS: Record<CallScoreKey, string> = {
+  roleFit: "Role fit",
+  communication: "Communication",
+  appliedRound: "Practical round",
+};
+
+/** Shortlist floors for the two scores a candidate earns purely on the call. */
+const STRONG_COMMUNICATION_PCT = 60;
+const STRONG_APPLIED_ROUND_PCT = 60;
+
+/**
+ * Lists the call scores Prism left out or returned in an unusable shape.
+ * A missing score is "no reading", which is different from a genuine 0.
+ */
+export function findMissingCallScores(answers: Record<string, unknown>): CallScoreKey[] {
+  const isUsable = (raw: unknown): boolean => {
+    if (!raw || typeof raw !== "object") return false;
+    const answer = raw as { type?: unknown; score?: unknown };
+    return answer.type === "score" && Number.isFinite(answer.score);
+  };
+  const missing: CallScoreKey[] = [];
+  if (!isUsable(answers.role_fit)) missing.push("roleFit");
+  if (!isUsable(answers.communication)) missing.push("communication");
+  if (!isUsable(answers.applied_round)) missing.push("appliedRound");
+  return missing;
+}
+
+/** True when a scorecard has no real reading for this score, so 0 must not be shown. */
+export function isCallScoreMissing(
+  scorecard: Pick<PrismScorecard, "missingScores" | "shortCallGuardTriggered">,
+  key: CallScoreKey,
+): boolean {
+  return Boolean(
+    scorecard.shortCallGuardTriggered || scorecard.missingScores?.includes(key),
+  );
+}
+
+/**
+ * Applies the post-call 105B audit onto the resume flags. `refusedOnCall` is set only
+ * for an explicit refusal on a criterion that is `"false"`, and clears otherwise.
+ */
+export function mergeUpdatedFlags(
+  originalFlags: PolicyFlag[],
+  rawUpdates: unknown,
+): PolicyFlag[] {
+  if (!rawUpdates || typeof rawUpdates !== "object") {
+    return originalFlags;
+  }
+  const updates = rawUpdates as Record<string, unknown>;
+  return originalFlags.map((flag) => {
+    const entry = updates[flag.criterionId];
+    if (!entry || typeof entry !== "object") return flag;
+    const obj = entry as Record<string, unknown>;
+    const status = normalizeThreeValued(obj.status);
+    return {
+      ...flag,
+      status,
+      evidence: sanitizeValue(obj.evidence, 160) || flag.evidence,
+      refusedOnCall: status === "false" && obj.refused === true,
+    };
+  });
 }
 
 export interface DeterministicVerdictOutput {
@@ -347,6 +413,9 @@ export interface DeterministicVerdictOutput {
 /**
  * Deterministic final hiring gate combining 3-valued policy flags,
  * call-completeness guard (<2 candidate turns -> HOLD), and calibrated Prism scores.
+ *
+ * Automatic REJECT needs a refusal on the call or genuinely weak call scores.
+ * A resume gap alone, or a score the model never returned, goes to a human as HOLD.
  */
 export function computeDeterministicVerdict(
   input: DeterministicVerdictInput,
@@ -376,6 +445,8 @@ export function computeDeterministicVerdict(
   const failedRequired = activeFlags.filter(
     (f) => f.required !== false && f.status === "false",
   );
+  const refusedRequired = failedRequired.filter((f) => f.refusedOnCall);
+  const gapRequired = failedRequired.filter((f) => !f.refusedOnCall);
   const unknownRequired = activeFlags.filter(
     (f) => f.required !== false && f.status === "unknown",
   );
@@ -393,9 +464,28 @@ export function computeDeterministicVerdict(
         )
       : Math.round(input.scores.roleFit * 0.55 + input.scores.communication * 0.45);
 
-  if (failedRequired.length > 0) {
+  const missingScores = (input.missingScores ?? []).filter(
+    (key) => key !== "appliedRound" || (input.stage2Enabled && input.stageReached === 2),
+  );
+  const provedSkillOnCall =
+    input.stage2Enabled &&
+    input.stageReached === 2 &&
+    input.scores.appliedRound >= STRONG_APPLIED_ROUND_PCT &&
+    input.scores.communication >= STRONG_COMMUNICATION_PCT;
+
+  if (missingScores.length > 0) {
     policyReasons.push(
-      `Failed required criteria: ${failedRequired.map((f) => f.label).join(", ")}.`,
+      `${missingScores.map((key) => CALL_SCORE_LABELS[key]).join(", ")} could not be scored this time.`,
+    );
+  }
+  if (refusedRequired.length > 0) {
+    policyReasons.push(
+      `Said no on the call to a must-have: ${refusedRequired.map((f) => f.label).join(", ")}.`,
+    );
+  }
+  if (gapRequired.length > 0) {
+    policyReasons.push(
+      `Short of a must-have: ${gapRequired.map((f) => f.label).join(", ")}.`,
     );
   }
   if (unknownRequired.length > 0) {
@@ -412,14 +502,17 @@ export function computeDeterministicVerdict(
     policyReasons.push("Stage 2 applied round was not reached before the call ended.");
   }
 
+  // Role fit is already marked down for a gap, so it must not reject on its own
+  // once the candidate has shown the skill in the practical round.
+  const roleFitTooLow =
+    input.scores.roleFit < 35 && !(gapRequired.length > 0 && provedSkillOnCall);
+  const weakCallScores =
+    missingScores.length === 0 &&
+    (composite < 45 || roleFitTooLow || input.scores.communication < 35);
+
   // Deterministic REJECT branch
-  if (
-    failedRequired.length > 0 ||
-    composite < 45 ||
-    input.scores.roleFit < 35 ||
-    input.scores.communication < 35
-  ) {
-    if (failedRequired.length === 0) {
+  if (refusedRequired.length > 0 || weakCallScores) {
+    if (refusedRequired.length === 0) {
       policyReasons.push(
         `Calibrated Prism score below threshold (composite ${composite}%, role fit ${input.scores.roleFit}%, communication ${input.scores.communication}%).`,
       );
@@ -436,13 +529,14 @@ export function computeDeterministicVerdict(
 
   // Deterministic SHORTLIST branch
   if (
+    missingScores.length === 0 &&
     failedRequired.length === 0 &&
     unknownRequired.length === 0 &&
     stage2Completed &&
     composite >= 70 &&
     input.scores.roleFit >= 65 &&
-    input.scores.communication >= 60 &&
-    (!input.stage2Enabled || input.scores.appliedRound >= 60) &&
+    input.scores.communication >= STRONG_COMMUNICATION_PCT &&
+    (!input.stage2Enabled || input.scores.appliedRound >= STRONG_APPLIED_ROUND_PCT) &&
     policyMatch >= 70
   ) {
     policyReasons.push(
@@ -459,7 +553,15 @@ export function computeDeterministicVerdict(
   }
 
   // Otherwise HOLD for recruiter review
-  if (unknownRequired.length === 0 && stage2Completed) {
+  if (missingScores.length > 0) {
+    policyReasons.push("No automatic decision was made. Read the transcript or call again.");
+  } else if (gapRequired.length > 0) {
+    policyReasons.push(
+      provedSkillOnCall
+        ? `Did well in the practical round (${input.scores.appliedRound}%). A gap alone never rejects anyone, so this needs your decision.`
+        : "A gap alone never rejects anyone, so this needs your decision.",
+    );
+  } else if (unknownRequired.length === 0 && stage2Completed) {
     policyReasons.push(
       `Borderline Prism score (composite ${composite}%) — held for human recruiter review.`,
     );

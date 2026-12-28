@@ -27,7 +27,9 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { UseVoiceSessionReturn } from "@/hooks/useVoiceSession";
+import { isCallScoreMissing } from "@/lib/policy";
 import type {
+  CallScoreKey,
   CandidateRecord,
   CandidateStatus,
   CompiledJD,
@@ -199,6 +201,8 @@ function formatPhone(phone: string): string {
   const match = /^\+91(\d{5})(\d{5})$/.exec(phone.trim());
   return match ? `+91 ${match[1]} ${match[2]}` : phone;
 }
+
+const CALL_SCORE_KEYS: CallScoreKey[] = ["roleFit", "communication", "appliedRound"];
 
 interface TranslationCacheEntry {
   key: string;
@@ -489,12 +493,13 @@ export function CandidateDetailStage({
 
   const firstStage2Index = displayTranscript.findIndex((t) => t.stage === 2);
 
+  const confidences = scorecard?.confidences;
   const hasLowConfidence = Boolean(
-    scorecard?.confidences &&
-      !scorecard.shortCallGuardTriggered &&
-      (scorecard.confidences.roleFit < 0.65 ||
-        scorecard.confidences.communication < 0.65 ||
-        scorecard.confidences.appliedRound < 0.65),
+    scorecard &&
+      confidences &&
+      CALL_SCORE_KEYS.some(
+        (key) => !isCallScoreMissing(scorecard, key) && confidences[key] < 0.65,
+      ),
   );
 
   // The transcript column appears once there is something to show.
@@ -1292,28 +1297,16 @@ export function CandidateDetailStage({
                   <div className="divide-y divide-line">
                     {(
                       [
-                        {
-                          label: "Role fit",
-                          value: clampScore(scorecard.scores.roleFit),
-                        },
-                        {
-                          label: "Communication",
-                          value: clampScore(scorecard.scores.communication),
-                        },
-                        {
-                          label: "Practical round",
-                          value: clampScore(scorecard.scores.appliedRound),
-                        },
-                        {
-                          label: "Requirements met",
-                          value: clampScore(scorecard.scores.policyMatch),
-                        },
-                      ]
-                    ).map((metric) => {
+                        { label: "Role fit", key: "roleFit" },
+                        { label: "Communication", key: "communication" },
+                        { label: "Practical round", key: "appliedRound" },
+                        { label: "Requirements met", key: "policyMatch" },
+                      ] as const
+                    ).map(({ label, key }) => {
+                      const metric = { label, value: clampScore(scorecard.scores[key]) };
                       // The call decides these; resume checks still count.
                       const notScored =
-                        scorecard.shortCallGuardTriggered &&
-                        metric.label !== "Requirements met";
+                        key !== "policyMatch" && isCallScoreMissing(scorecard, key);
                       return (
                       <div key={metric.label} className="space-y-2.5 px-1 py-4 first:pt-0">
                         <div className="flex items-baseline justify-between gap-2">

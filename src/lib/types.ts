@@ -242,7 +242,15 @@ export interface PolicyFlag {
   status: ThreeValued;
   evidence: string;
   required?: boolean;
+  /**
+   * The candidate said on a call that they won't or can't accept this job condition.
+   * A plain `"false"` is only a gap (e.g. too little experience) and never rejects alone.
+   */
+  refusedOnCall?: boolean;
 }
+
+/** Scores that come from the call itself (policy match is computed from flags). */
+export type CallScoreKey = "roleFit" | "communication" | "appliedRound";
 
 export interface LatencyBreakdown {
   saarasMs?: number;
@@ -264,6 +272,8 @@ export interface PrismScorecard {
     appliedRound: number;
     policyMatch: number;
   };
+  /** Scores the model did not return. They read 0 in `scores`, but 0 is not their value. */
+  missingScores?: CallScoreKey[];
   confidences?: {
     roleFit: number;
     communication: number;

@@ -98,7 +98,7 @@ flowchart LR
 ```bash
 cp .env.example .env.local        # add your SARVAM_API_KEY
 npm install
-node --test tests/*.test.ts       # 53 deterministic policy, prompt, ratelimit & telephony unit tests
+node --test tests/*.test.ts       # 61 deterministic policy, prompt, ratelimit & telephony unit tests
 npm run dev                       # http://localhost:3000
 node scripts/smoke-api.mjs http://localhost:3000
 ```

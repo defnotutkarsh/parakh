@@ -2,8 +2,9 @@ import {
   applyPrismCriterionFallback,
   computeDeterministicVerdict,
   countCandidateTurns,
+  findMissingCallScores,
+  mergeUpdatedFlags,
   MIN_CANDIDATE_TURNS_FOR_VERDICT,
-  normalizeThreeValued,
   reconcileCandidateCriteria,
   sanitizeValue,
   type PrismCriterionSignal,
@@ -84,28 +85,6 @@ function groundVerbatimQuotes(
     .sort((a, b) => b.length - a.length)
     .slice(0, 3)
     .map((line) => sanitizeValue(line, 220));
-}
-
-function mergeUpdatedFlags(
-  originalFlags: PolicyFlag[],
-  rawUpdates: unknown,
-): PolicyFlag[] {
-  if (!rawUpdates || typeof rawUpdates !== "object") {
-    return originalFlags;
-  }
-  const updates = rawUpdates as Record<string, unknown>;
-  return originalFlags.map((flag) => {
-    const entry = updates[flag.criterionId];
-    if (!entry || typeof entry !== "object") return flag;
-    const obj = entry as Record<string, unknown>;
-    const nextStatus = normalizeThreeValued(obj.status);
-    const nextEvidence = sanitizeValue(obj.evidence, 160);
-    return {
-      ...flag,
-      status: nextStatus,
-      evidence: nextEvidence || flag.evidence,
-    };
-  });
 }
 
 export async function POST(request: Request) {
@@ -253,6 +232,7 @@ export async function POST(request: Request) {
     const roleFit = prismScoreToPct(pAnswers.role_fit, 5);
     const communication = prismScoreToPct(pAnswers.communication, 5);
     const appliedRound = prismScoreToPct(pAnswers.applied_round, 5);
+    const missingScores = findMissingCallScores(pAnswers);
 
     // 0..1 floats matching Frontend ScorecardColumn (`conf * 100`)
     const confidences = {
@@ -316,6 +296,7 @@ export async function POST(request: Request) {
       flags,
       updatedFlags,
       scores: { roleFit, communication, appliedRound },
+      missingScores,
       transcript,
       stage2Enabled,
       stageReached,
@@ -329,6 +310,7 @@ export async function POST(request: Request) {
         appliedRound,
         policyMatch: verdictOut.policyMatch,
       },
+      ...(missingScores.length > 0 ? { missingScores } : {}),
       confidences,
       probabilities,
       quotes,
