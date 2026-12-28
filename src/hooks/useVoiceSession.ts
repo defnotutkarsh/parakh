@@ -116,6 +116,11 @@ const VAD_LISTEN_CONSECUTIVE_TICKS = 2; // ~120ms onset
 const VAD_BARGE_CONSECUTIVE_TICKS = 4; // ~240ms sustained human barge-in
 const VAD_MIN_SPEECH_MS = 400;
 const VAD_SILENCE_HOLD_MS = 1350;
+const VAD_NOISY_ROOM_THRESHOLD = 0.032;
+const VAD_NOISY_ROOM_CLEAR_THRESHOLD = 0.024;
+const VAD_NOISY_ROOM_TICKS = 42; // ~2.5s sustained elevated floor @ 60ms/tick
+const VAD_QUIET_ROOM_TICKS = 34; // ~2.0s sustained quiet floor to auto-clear
+const NOISY_ROOM_NOTICE = "Noisy room detected — Tap to Speak works best";
 
 const PCM_WORKLET_PROCESSOR_NAME = "parakh-pcm-tap";
 const PCM_WORKLET_CODE = `
@@ -1296,7 +1301,7 @@ export function useVoiceSession(
         return;
       }
 
-      // Primary Path: Continuous 16 kHz PCM Ring Buffer + 300ms Pre-Roll -> Direct WAV
+      // Primary Path: Continuous 16 kHz PCM Ring Buffer + 500ms Pre-Roll -> Direct WAV
       if (pcmTapReadyRef.current) {
         const preRoll = snapshotPreRoll();
         resetPreRoll();
@@ -1680,6 +1685,9 @@ export function useVoiceSession(
   const setRecordingMode = useCallback((mode: RecordingMode) => {
     recordingModeRef.current = mode;
     setRecordingModeState(mode);
+    if (mode === "ptt") {
+      setMicNotice((prev) => (prev === NOISY_ROOM_NOTICE ? null : prev));
+    }
   }, []);
 
   // Single stable Bandpass EMA Auto-VAD loop for the duration of an active call
@@ -1699,6 +1707,9 @@ export function useVoiceSession(
     let intervalId: number | null = null;
     let listenSpeechTicks = 0;
     let bargeSpeechTicks = 0;
+    let noisyFloorTicks = 0;
+    let quietFloorTicks = 0;
+    let noisyNoticeShown = false;
     let vadRecStartMs = 0;
     let vadLastSpeechMs = 0;
     let wasVadRecording = false;
@@ -1743,6 +1754,9 @@ export function useVoiceSession(
         if (recording) {
           listenSpeechTicks = 0;
           bargeSpeechTicks = 0;
+          noisyFloorTicks = 0;
+          quietFloorTicks = 0;
+          noisyNoticeShown = false;
 
           // Never let VAD silence timeout cut off a manual PTT/Spacebar hold
           if (captureOriginRef.current !== "vad") {
@@ -1794,6 +1808,33 @@ export function useVoiceSession(
             Math.min(VAD_NOISE_FLOOR_MAX, adapted),
           );
           noiseFloorRef.current = floor;
+
+          // Debounced noisy-room hint (hysteresis prevents flicker near 0.032)
+          if (floor >= VAD_NOISY_ROOM_THRESHOLD) {
+            noisyFloorTicks += 1;
+            quietFloorTicks = 0;
+            if (!noisyNoticeShown && noisyFloorTicks >= VAD_NOISY_ROOM_TICKS) {
+              noisyNoticeShown = true;
+              setMicNotice((prev) =>
+                prev && prev !== NOISY_ROOM_NOTICE ? prev : NOISY_ROOM_NOTICE,
+              );
+            }
+          } else if (floor <= VAD_NOISY_ROOM_CLEAR_THRESHOLD) {
+            noisyFloorTicks = 0;
+            if (noisyNoticeShown) {
+              quietFloorTicks += 1;
+              if (quietFloorTicks >= VAD_QUIET_ROOM_TICKS) {
+                noisyNoticeShown = false;
+                quietFloorTicks = 0;
+                setMicNotice((prev) =>
+                  prev === NOISY_ROOM_NOTICE ? null : prev,
+                );
+              }
+            }
+          } else {
+            noisyFloorTicks = Math.max(0, noisyFloorTicks - 1);
+            quietFloorTicks = 0;
+          }
 
           const onsetThreshold = Math.max(0.024, floor * 2.6);
           if (rms > onsetThreshold) {
