@@ -51,35 +51,35 @@ const STATUS_PILL_STYLE: Record<
 > = {
   "Needs Probe": {
     label: "Ask on Call",
-    className: "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
+    className: "bg-warm-soft text-warm-text border-warm-border",
   },
   Pending: {
     label: "Ready",
-    className: "bg-[#F3ECE3] text-[#57534E] border-[#E7DDD1]",
+    className: "bg-subtle text-ink-secondary border-line",
   },
   Shortlisted: {
     label: "Shortlisted",
-    className: "bg-[#ECF6F0] text-[#165237] border-[#B7DEC8]",
+    className: "bg-success-soft text-success-text border-success-border",
   },
   Hold: {
     label: "Follow-up",
-    className: "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
+    className: "bg-warm-soft text-warm-text border-warm-border",
   },
   Reject: {
     label: "Not a fit",
-    className: "bg-[#FDF0F0] text-[#9B2C2C] border-[#F5C2C2]",
+    className: "bg-danger-soft text-danger-text border-danger-border",
   },
   Screened: {
     label: "Screened",
-    className: "bg-[#FDF1EC] text-[#9E4220] border-[#F2C7B6]",
+    className: "bg-brand-soft text-brand-text border-brand-border",
   },
 };
 
 const AVATAR_TONES = [
-  "bg-[#FDF1EC] text-[#9E4220] border-[#F2C7B6]",
-  "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
-  "bg-[#ECF6F0] text-[#165237] border-[#B7DEC8]",
-  "bg-[#F3ECE3] text-[#57534E] border-[#E7DDD1]",
+  "bg-brand-soft text-brand-text border-brand-border",
+  "bg-warm-soft text-warm-text border-warm-border",
+  "bg-success-soft text-success-text border-success-border",
+  "bg-subtle text-ink-secondary border-line",
 ] as const;
 
 function getInitials(name: string): string {
@@ -101,7 +101,12 @@ function getAvatarTone(name: string): string {
 }
 
 function getFairChanceTag(candidate: CandidateRecord): string | null {
-  if (candidate.scorecard) return null;
+  if (candidate.scorecard) {
+    const fit = candidate.scorecard.scores.roleFit;
+    return Number.isFinite(fit)
+      ? `Role fit ${Math.max(0, Math.min(100, Math.round(fit)))}/100`
+      : null;
+  }
 
   let unknownCount = 0;
   let falseCount = 0;
@@ -182,29 +187,51 @@ export function ApplicantRail({
   return (
     <aside
       aria-label="Applicants"
-      className="flex-1 bg-white lg:border-r border-[#E7DDD1] p-4 flex flex-col gap-3 min-w-0"
+      className="flex-1 bg-white lg:border-r border-line p-4 flex flex-col gap-3.5 min-w-0"
     >
-      {/* Quiet Header Summary */}
-      <div className="flex flex-col gap-0.5">
+      {/* Header Summary + Screening Progress */}
+      <div className="flex flex-col gap-2">
         <div className="flex items-baseline justify-between gap-2">
-          <h2 className="font-display text-sm font-bold tracking-[-0.01em] text-[#1C1917] tabular-nums">
+          <h2 className="font-display text-sm font-bold tracking-[-0.01em] text-ink tabular-nums">
             Applicants ({candidates.length})
           </h2>
-          <p className="text-xs text-[#78716C] tabular-nums">
-            {kpis.screened} screened · {kpis.shortlisted} shortlisted
+          <p className="text-xs text-ink-muted tabular-nums">
+            {kpis.screened}/{candidates.length} screened · {kpis.shortlisted}{" "}
+            shortlisted
           </p>
         </div>
+        {candidates.length > 0 && (
+          <div
+            role="progressbar"
+            aria-label="Applicants screened"
+            aria-valuemin={0}
+            aria-valuemax={candidates.length}
+            aria-valuenow={kpis.screened}
+            className="h-1.5 rounded-full bg-subtle overflow-hidden"
+          >
+            <div
+              className="h-full rounded-full bg-brand transition-all duration-500"
+              style={{
+                width: `${Math.round(
+                  (Math.min(kpis.screened, candidates.length) /
+                    candidates.length) *
+                    100,
+                )}%`,
+              }}
+            />
+          </div>
+        )}
       </div>
 
       {/* Conditional Hygiene Banner (ONLY when validation.warnings.length > 0) */}
       {showHygieneBanner && (
         <div
           role="status"
-          className="rounded-xl border border-[#F6DC9E] bg-[#FEF7E7] px-3 py-2.5 text-xs text-[#92400E] flex flex-col gap-2"
+          className="rounded-xl border border-warm-border bg-warm-soft px-3 py-2.5 text-xs text-warm-text flex flex-col gap-2"
         >
           <div className="flex items-start gap-2">
             <AlertTriangle
-              className="w-3.5 h-3.5 text-[#B45309] shrink-0 mt-0.5"
+              className="w-3.5 h-3.5 text-warm shrink-0 mt-0.5"
               aria-hidden="true"
             />
             <span className="leading-snug">
@@ -215,7 +242,7 @@ export function ApplicantRail({
             <button
               type="button"
               onClick={onDedupe}
-              className="self-start rounded-lg border border-[#B45309]/40 bg-white px-2.5 py-1 text-xs font-semibold text-[#92400E] hover:bg-[#FEF3C7] transition-colors cursor-pointer"
+              className="self-start rounded-lg border border-warm/40 bg-white px-2.5 py-1 text-xs font-semibold text-warm-text hover:bg-warm-tint transition-colors cursor-pointer"
             >
               Fix Duplicates
             </button>
@@ -256,41 +283,41 @@ export function ApplicantRail({
           }}
           className={`w-full text-left rounded-xl border border-dashed px-3.5 py-3 flex items-center gap-3 transition-colors ${
             isUploading
-              ? "border-[#F2C7B6] bg-[#FDF1EC]/50 cursor-wait"
+              ? "border-brand-border bg-brand-soft/50 cursor-wait"
               : !hasCompiledJd
-                ? "border-[#F2C7B6] bg-[#FDF1EC]/60 hover:bg-[#FDF1EC] cursor-pointer"
+                ? "border-brand-border bg-brand-soft/60 hover:bg-brand-soft cursor-pointer"
                 : isDragging
-                  ? "border-[#C25934] bg-[#FDF1EC] cursor-pointer"
-                  : "border-[#D4C5B3] bg-[#FAF6F0]/60 hover:border-[#C25934] hover:bg-[#FDF1EC]/40 cursor-pointer"
+                  ? "border-brand bg-brand-soft cursor-pointer"
+                  : "border-line-strong bg-canvas/60 hover:border-brand hover:bg-brand-soft/40 cursor-pointer"
           }`}
         >
-          <div className="w-8 h-8 rounded-lg border border-[#E7DDD1] bg-white flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 rounded-lg border border-line bg-white flex items-center justify-center shrink-0">
             {isUploading ? (
               <Loader2
-                className="w-4 h-4 text-[#C25934] animate-spin"
+                className="w-4 h-4 text-brand animate-spin"
                 aria-hidden="true"
               />
             ) : hasCompiledJd ? (
               <Plus
-                className="w-4 h-4 text-[#C25934]"
+                className="w-4 h-4 text-brand"
                 aria-hidden="true"
               />
             ) : (
               <Upload
-                className="w-4 h-4 text-[#9E4220]"
+                className="w-4 h-4 text-brand-text"
                 aria-hidden="true"
               />
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="text-xs font-semibold text-[#1C1917] leading-snug">
+            <div className="text-xs font-semibold text-ink leading-snug">
               {isUploading
                 ? `Parsing ${uploadProgress.current} of ${uploadProgress.total}…`
                 : hasCompiledJd
                   ? "+ Upload Resumes"
                   : "Set up Role Brief first"}
             </div>
-            <div className="text-[11px] text-[#78716C] mt-0.5 leading-snug truncate">
+            <div className="text-xs text-ink-muted mt-0.5 leading-snug truncate">
               {isUploading
                 ? uploadProgress.fileName
                 : hasCompiledJd
@@ -301,7 +328,7 @@ export function ApplicantRail({
         </button>
 
         {lastUploadNotice && !uploadError && (
-          <p className="text-xs text-[#57534E] px-1 leading-snug">
+          <p className="text-xs text-ink-secondary px-1 leading-snug">
             {lastUploadNotice}
           </p>
         )}
@@ -309,7 +336,7 @@ export function ApplicantRail({
         {uploadError && (
           <div
             role="alert"
-            className="rounded-xl border border-[#F5C2C2] bg-[#FDF0F0] px-3 py-2.5 text-xs text-[#9B2C2C] flex flex-col gap-1.5"
+            className="rounded-xl border border-danger-border bg-danger-soft px-3 py-2.5 text-xs text-danger-text flex flex-col gap-1.5"
           >
             <div className="flex items-start gap-1.5">
               <AlertCircle
@@ -322,7 +349,7 @@ export function ApplicantRail({
               <button
                 type="button"
                 onClick={onOpenInspector}
-                className="self-start text-xs font-semibold text-[#9E4220] underline underline-offset-2 hover:text-[#C25934] cursor-pointer"
+                className="self-start text-xs font-semibold text-brand-text underline underline-offset-2 hover:text-brand cursor-pointer"
               >
                 Add API Key
               </button>
@@ -333,8 +360,8 @@ export function ApplicantRail({
 
       {/* Applicant Cards List */}
       {candidates.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-[#E7DDD1] bg-[#FAF6F0]/60 p-5 text-center space-y-3">
-          <p className="text-xs text-[#57534E] leading-relaxed">
+        <div className="rounded-xl border border-dashed border-line bg-canvas/60 p-5 text-center space-y-3">
+          <p className="text-xs text-ink-secondary leading-relaxed">
             No applicants in this role yet. Upload resumes above to start
             fair-chance voice screening.
           </p>
@@ -342,7 +369,7 @@ export function ApplicantRail({
             <button
               type="button"
               onClick={onLoadSampleApplicants}
-              className="rounded-lg border border-[#D4C5B3] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+              className="rounded-lg border border-line-strong bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
             >
               Load Sample Applicants
             </button>
@@ -367,10 +394,10 @@ export function ApplicantRail({
                   type="button"
                   aria-current={isSelected ? "true" : undefined}
                   onClick={() => onSelect(candidate.id)}
-                  className={`w-full rounded-xl p-3 border transition-all text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C25934]/40 ${
+                  className={`w-full rounded-xl p-3 border transition-all text-left cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 ${
                     isSelected
-                      ? "border-[#C25934] bg-[#FDF1EC]/55 shadow-[0_1px_3px_rgba(194,89,52,0.08)]"
-                      : "border-[#E7DDD1] bg-white hover:border-[#D4C5B3] hover:bg-[#FAF6F0]/70"
+                      ? "border-brand bg-brand-soft/55 shadow-[0_1px_3px_rgba(194,89,52,0.08)]"
+                      : "border-line bg-white hover:border-line-strong hover:bg-canvas/70"
                   }`}
                 >
                   <div className="flex items-start gap-3">
@@ -386,24 +413,27 @@ export function ApplicantRail({
 
                     <div className="min-w-0 flex-1 space-y-1.5 pr-6">
                       {/* Full Name — NEVER truncated */}
-                      <div className="text-sm font-semibold text-[#1C1917] leading-snug break-words">
+                      <div className="text-sm font-semibold text-ink leading-snug break-words">
                         {candidate.name}
                       </div>
 
                       {/* Subtitle: Role / File + Location */}
-                      <div className="text-xs text-[#57534E] leading-snug line-clamp-1">
+                      <div
+                        title={subtitle}
+                        className="text-xs text-ink-secondary leading-snug line-clamp-2"
+                      >
                         {subtitle}
                       </div>
 
                       {/* ONE Plain-English Status Pill + Quiet Fair-Chance Micro-Tag */}
                       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 pt-0.5">
                         <span
-                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-[11px] font-medium leading-snug ${pill.className}`}
+                          className={`inline-flex items-center rounded-full border px-2 py-0.5 text-xs font-medium leading-snug ${pill.className}`}
                         >
                           {pill.label}
                         </span>
                         {fairChanceTag && (
-                          <span className="text-[11px] text-[#78716C] leading-snug">
+                          <span className="text-xs text-ink-muted leading-snug">
                             {fairChanceTag}
                           </span>
                         )}
@@ -418,7 +448,7 @@ export function ApplicantRail({
                   aria-label={`Remove ${candidate.name}`}
                   title={`Remove ${candidate.name}`}
                   onClick={() => onRemoveCandidate(candidate.id)}
-                  className="absolute top-2.5 right-2.5 p-1.5 rounded-lg text-[#78716C] hover:text-[#9B2C2C] hover:bg-[#FDF0F0] opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
+                  className="absolute top-2.5 right-2.5 p-1.5 rounded-lg text-ink-muted hover:text-danger-text hover:bg-danger-soft opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 focus-visible:opacity-100 transition-opacity cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                 </button>

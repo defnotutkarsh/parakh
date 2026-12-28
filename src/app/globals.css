@@ -17,6 +17,7 @@
   --brand-text: #9E4220;
   --brand-soft: #FDF1EC;
   --brand-border: #F2C7B6;
+  --brand-tint: #FCE6DC;
 
   /* Restrained golden amber (Fair-Chance callouts, Ask on Call badges, sunlit orb highlight) */
   --warm-accent: #B45309;
@@ -24,6 +25,7 @@
   --warm-soft: #FEF7E7;
   --warm-border: #F6DC9E;
   --warm-halo: #F6D8B8;
+  --warm-tint: #FEF3C7;
 
   /* Grounded Forest Green success & calm soft-rose danger */
   --success: #1F6E4A;
@@ -47,6 +49,41 @@
   --font-display: var(--font-jakarta), var(--font-devanagari), ui-sans-serif, system-ui, sans-serif;
   --font-sans: var(--font-inter), var(--font-devanagari), "Noto Sans Tamil", "Noto Sans Telugu", "Noto Sans Kannada", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
+
+  /* Named colour utilities (bg-brand, text-ink-muted, border-line, ...) mapped to :root palette */
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-subtle: var(--bg-subtle);
+  --color-line: var(--border-subtle);
+  --color-line-strong: var(--border-strong);
+
+  --color-ink: var(--ink-primary);
+  --color-ink-secondary: var(--ink-secondary);
+  --color-ink-muted: var(--ink-muted);
+
+  --color-brand: var(--brand-primary);
+  --color-brand-hover: var(--brand-primary-hover);
+  --color-brand-text: var(--brand-text);
+  --color-brand-soft: var(--brand-soft);
+  --color-brand-border: var(--brand-border);
+  --color-brand-tint: var(--brand-tint);
+
+  --color-warm: var(--warm-accent);
+  --color-warm-text: var(--warm-text);
+  --color-warm-soft: var(--warm-soft);
+  --color-warm-border: var(--warm-border);
+  --color-warm-tint: var(--warm-tint);
+
+  --color-success: var(--success);
+  --color-success-text: var(--success-text);
+  --color-success-soft: var(--success-soft);
+  --color-success-border: var(--success-border);
+
+  --color-danger: var(--danger);
+  --color-danger-hover: var(--danger-hover);
+  --color-danger-text: var(--danger-text);
+  --color-danger-soft: var(--danger-soft);
+  --color-danger-border: var(--danger-border);
 }
 
 @keyframes orb-breathe {

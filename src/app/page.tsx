@@ -946,7 +946,7 @@ export default function ParakhAppPage() {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-[#FAF6F0] text-[#1C1917]">
+    <div className="min-h-screen flex flex-col bg-canvas text-ink">
       <WorkspaceHeader
         campaigns={store.campaigns}
         activeCampaign={activeCampaign}
@@ -967,7 +967,7 @@ export default function ParakhAppPage() {
         <div
           className={`${
             mobileDetailOpen ? "hidden lg:flex" : "flex"
-          } flex-col min-w-0`}
+          } flex-col min-w-0 lg:sticky lg:top-14 lg:h-[calc(100vh-56px)] lg:overflow-y-auto`}
         >
           <ApplicantRail
             candidates={activeCampaign.candidates}

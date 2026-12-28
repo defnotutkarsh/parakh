@@ -13,13 +13,16 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Briefcase,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
+  Compass,
   Eye,
   HelpCircle,
   Loader2,
+  MapPin,
   Mic,
   Phone,
   PhoneOff,
@@ -114,35 +117,35 @@ const STATUS_PILL_STYLE: Record<
 > = {
   "Needs Probe": {
     label: "Ask on Call",
-    className: "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
+    className: "bg-warm-soft text-warm-text border-warm-border",
   },
   Pending: {
     label: "Ready",
-    className: "bg-[#F3ECE3] text-[#57534E] border-[#E7DDD1]",
+    className: "bg-subtle text-ink-secondary border-line",
   },
   Shortlisted: {
     label: "Shortlisted",
-    className: "bg-[#ECF6F0] text-[#165237] border-[#B7DEC8]",
+    className: "bg-success-soft text-success-text border-success-border",
   },
   Hold: {
     label: "Follow-up",
-    className: "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
+    className: "bg-warm-soft text-warm-text border-warm-border",
   },
   Reject: {
     label: "Not a fit",
-    className: "bg-[#FDF0F0] text-[#9B2C2C] border-[#F5C2C2]",
+    className: "bg-danger-soft text-danger-text border-danger-border",
   },
   Screened: {
     label: "Screened",
-    className: "bg-[#FDF1EC] text-[#9E4220] border-[#F2C7B6]",
+    className: "bg-brand-soft text-brand-text border-brand-border",
   },
 };
 
 const AVATAR_TONES = [
-  "bg-[#FDF1EC] text-[#9E4220] border-[#F2C7B6]",
-  "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
-  "bg-[#ECF6F0] text-[#165237] border-[#B7DEC8]",
-  "bg-[#F3ECE3] text-[#57534E] border-[#E7DDD1]",
+  "bg-brand-soft text-brand-text border-brand-border",
+  "bg-warm-soft text-warm-text border-warm-border",
+  "bg-success-soft text-success-text border-success-border",
+  "bg-subtle text-ink-secondary border-line",
 ] as const;
 
 function getInitials(name: string): string {
@@ -202,6 +205,13 @@ function clampScore(value: number): number {
   return Math.max(0, Math.min(100, Math.round(value)));
 }
 
+// Bar colour follows the score itself: green = strong, amber = borderline, red = weak
+function getScoreBarClass(value: number): string {
+  if (value >= 70) return "bg-success";
+  if (value >= 50) return "bg-warm";
+  return "bg-danger";
+}
+
 function getVerdictMeta(verdict: PrismScorecard["verdict"]): {
   label: string;
   badgeClass: string;
@@ -210,18 +220,18 @@ function getVerdictMeta(verdict: PrismScorecard["verdict"]): {
     case "SHORTLIST":
       return {
         label: "Shortlist",
-        badgeClass: "bg-[#ECF6F0] text-[#165237] border-[#B7DEC8]",
+        badgeClass: "bg-success-soft text-success-text border-success-border",
       };
     case "HOLD":
       return {
         label: "Hold for Review",
-        badgeClass: "bg-[#FEF7E7] text-[#92400E] border-[#F6DC9E]",
+        badgeClass: "bg-warm-soft text-warm-text border-warm-border",
       };
     case "REJECT":
     default:
       return {
         label: "Not a Fit",
-        badgeClass: "bg-[#FDF0F0] text-[#9B2C2C] border-[#F5C2C2]",
+        badgeClass: "bg-danger-soft text-danger-text border-danger-border",
       };
   }
 }
@@ -235,7 +245,7 @@ function FlagBadge({
 }) {
   if (confirmedOnCall) {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-[#B7DEC8] bg-[#ECF6F0] px-2.5 py-1 text-xs font-semibold text-[#165237] shrink-0 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-1 text-xs font-semibold text-success-text shrink-0 whitespace-nowrap">
         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Confirmed on Call</span>
       </span>
@@ -244,7 +254,7 @@ function FlagBadge({
 
   if (flag.status === "true") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-[#B7DEC8] bg-[#ECF6F0] px-2.5 py-1 text-xs font-medium text-[#165237] shrink-0 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-1 text-xs font-medium text-success-text shrink-0 whitespace-nowrap">
         <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Meets</span>
       </span>
@@ -253,16 +263,17 @@ function FlagBadge({
 
   if (flag.status === "unknown") {
     return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-[#F6DC9E] bg-[#FEF7E7] px-2.5 py-1 text-xs font-medium text-[#92400E] shrink-0 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1 rounded-full border border-warm-border bg-warm-soft px-2.5 py-1 text-xs font-medium text-warm-text shrink-0 whitespace-nowrap">
         <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span>Ask on Call</span>
       </span>
     );
   }
 
+  // Paper gap = neutral, not red: the candidate is still in the running and gets asked live
   return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-[#F5C2C2] bg-[#FDF0F0] px-2.5 py-1 text-xs font-medium text-[#9B2C2C] shrink-0 whitespace-nowrap">
-      <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+    <span className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-subtle px-2.5 py-1 text-xs font-medium text-ink-secondary shrink-0 whitespace-nowrap">
+      <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
       <span>Gap to explore</span>
     </span>
   );
@@ -445,9 +456,9 @@ export function CandidateDetailStage({
       <button
         type="button"
         onClick={onBackToList}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-[#E7DDD1] bg-white px-3 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
       >
-        <ArrowLeft className="w-3.5 h-3.5 text-[#57534E]" aria-hidden="true" />
+        <ArrowLeft className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
         <span className="tabular-nums">
           All Applicants ({totalCandidates})
         </span>
@@ -458,20 +469,20 @@ export function CandidateDetailStage({
   // Empty State (no candidate selected)
   if (!candidate) {
     return (
-      <div className="bg-[#FAF6F0] p-4 sm:p-6 lg:p-8 flex-1 min-w-0">
+      <div className="bg-canvas p-4 sm:p-6 lg:p-8 flex-1 min-w-0">
         <div className="max-w-3xl mx-auto space-y-5">
           {mobileBackBar}
-          <div className="bg-white rounded-xl border border-[#E7DDD1] p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-[#FDF1EC] border border-[#F2C7B6] mx-auto flex items-center justify-center">
-              <Users className="w-5 h-5 text-[#C25934]" aria-hidden="true" />
+          <div className="bg-white rounded-xl border border-line p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-4">
+            <div className="w-12 h-12 rounded-full bg-brand-soft border border-brand-border mx-auto flex items-center justify-center">
+              <Users className="w-5 h-5 text-brand" aria-hidden="true" />
             </div>
             <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-[#1C1917]">
+              <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
                 {totalCandidates === 0
                   ? "Add applicants to start screening"
                   : "Select an applicant from the list"}
               </h2>
-              <p className="text-sm text-[#57534E] max-w-md mx-auto leading-relaxed">
+              <p className="text-sm text-ink-secondary max-w-md mx-auto leading-relaxed">
                 Upload resumes to turn missing details into calm 3-minute voice
                 screens with Asha, or explore our pre-loaded sample applicants.
               </p>
@@ -481,7 +492,7 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onTriggerUpload}
-                  className="rounded-lg bg-[#C25934] hover:bg-[#A64726] px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   Upload Resumes
                 </button>
@@ -489,7 +500,7 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onLoadSampleApplicants}
-                  className="rounded-lg bg-[#C25934] hover:bg-[#A64726] px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   Load Sample Applicants
                 </button>
@@ -497,7 +508,7 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onOpenRoleBrief}
-                  className="rounded-lg bg-[#C25934] hover:bg-[#A64726] px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   Set Up Role Brief
                 </button>
@@ -507,7 +518,7 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onLoadSampleApplicants}
-                  className="rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-4 py-2.5 text-sm font-medium text-[#1C1917] transition-colors cursor-pointer"
+                  className="rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
                 >
                   Load Sample Applicants
                 </button>
@@ -523,12 +534,16 @@ export function CandidateDetailStage({
   const experienceLabel = formatExperienceMonths(
     candidate.facts?.totalExperienceMonths,
   );
+  // Icon-labelled facts wrap cleanly item-by-item (no dangling · separators on line breaks)
   const metadataItems = [
-    candidate.facts?.currentOrLastRole || candidate.fileName,
-    candidate.facts?.location,
-    experienceLabel,
-    candidate.phone,
-  ].filter((item): item is string => Boolean(item && item.trim()));
+    { key: "role", icon: Briefcase, value: candidate.facts?.currentOrLastRole || candidate.fileName },
+    { key: "location", icon: MapPin, value: candidate.facts?.location },
+    { key: "experience", icon: Clock, value: experienceLabel },
+    { key: "phone", icon: Phone, value: candidate.phone },
+  ].filter(
+    (item): item is { key: string; icon: typeof Briefcase; value: string } =>
+      Boolean(item.value && item.value.trim()),
+  );
 
   const scorecard = candidate.scorecard;
   const isShortCallOrHold = Boolean(
@@ -632,14 +647,14 @@ export function CandidateDetailStage({
   const auditFlags = scorecard?.updatedFlags ?? candidate.flags;
 
   return (
-    <div className="bg-[#FAF6F0] p-4 sm:p-6 lg:p-8 flex-1 min-w-0">
+    <div className="bg-canvas p-4 sm:p-6 lg:p-8 flex-1 min-w-0">
       <div className="max-w-3xl mx-auto space-y-5">
         {mobileBackBar}
 
         {/* Candidate Header Card */}
-        <section className="bg-white rounded-xl border border-[#E7DDD1] p-5 shadow-[var(--shadow-card)]">
-          <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-            <div className="flex items-start gap-3.5 min-w-0">
+        <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)]">
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
               {/* 44px Initial Avatar */}
               <div
                 aria-hidden="true"
@@ -652,7 +667,7 @@ export function CandidateDetailStage({
 
               <div className="min-w-0 space-y-1.5">
                 <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-display text-xl font-bold tracking-[-0.02em] text-[#1C1917] leading-snug break-words">
+                  <h1 className="font-display text-xl font-bold tracking-[-0.02em] text-ink leading-snug break-words">
                     {candidate.name}
                   </h1>
                   <span
@@ -663,16 +678,20 @@ export function CandidateDetailStage({
                 </div>
 
                 {metadataItems.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-xs text-[#57534E] tabular-nums">
-                    {metadataItems.map((item, idx) => (
-                      <span
-                        key={`${idx}-${item}`}
-                        className="inline-flex items-center rounded-md bg-[#FAF6F0] border border-[#E7DDD1] px-2 py-0.5 leading-relaxed"
+                  <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-secondary tabular-nums">
+                    {metadataItems.map(({ key, icon: Icon, value }) => (
+                      <li
+                        key={key}
+                        className="inline-flex items-center gap-1.5 min-w-0 max-w-full"
                       >
-                        {item}
-                      </span>
+                        <Icon
+                          className="w-3.5 h-3.5 text-ink-muted shrink-0"
+                          aria-hidden="true"
+                        />
+                        <span className="break-words min-w-0">{value}</span>
+                      </li>
                     ))}
-                  </div>
+                  </ul>
                 )}
               </div>
             </div>
@@ -682,10 +701,10 @@ export function CandidateDetailStage({
               <button
                 type="button"
                 onClick={onOpenCandidatePreview}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white px-3.5 py-2 text-sm font-medium text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3.5 py-2 text-sm font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
               >
                 <Eye
-                  className="w-4 h-4 text-[#57534E] shrink-0"
+                  className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
                 <span>Candidate Preview</span>
@@ -699,7 +718,7 @@ export function CandidateDetailStage({
                     !compiledJd ? "Set up a role brief first" : undefined
                   }
                   onClick={handleStartCall}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C25934] hover:bg-[#A64726] disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>Start Voice Screen</span>
@@ -711,7 +730,7 @@ export function CandidateDetailStage({
                   type="button"
                   disabled={!compiledJd}
                   onClick={handleRescreen}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C25934] hover:bg-[#A64726] disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
                   <span>Re-screen Candidate</span>
@@ -722,7 +741,7 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onNextUnscreened}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#C25934] hover:bg-[#A64726] px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   <span>Next Applicant</span>
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -735,7 +754,7 @@ export function CandidateDetailStage({
         {/* Controlled 3-Tab Segmented Bar */}
         <nav
           aria-label="Applicant screening stages"
-          className="border-b border-[#E7DDD1] flex items-center gap-1 sm:gap-2 overflow-x-auto"
+          className="border-b border-line flex items-center gap-1 sm:gap-2 overflow-x-auto"
           role="tablist"
         >
           {(
@@ -755,21 +774,21 @@ export function CandidateDetailStage({
                 onClick={() => onTabChange(tab.id)}
                 className={`inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-2.5 text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? "border-[#C25934] text-[#9E4220] font-semibold"
-                    : "border-transparent text-[#57534E] hover:text-[#1C1917] font-medium"
+                    ? "border-brand text-brand-text font-semibold"
+                    : "border-transparent text-ink-secondary hover:text-ink font-medium"
                 }`}
               >
                 <span>{tab.label}</span>
                 {tab.id === "call" && isCallActive && (
                   <span
                     aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-[#1F6E4A]"
+                    className="w-2 h-2 rounded-full bg-success"
                   />
                 )}
                 {tab.id === "scorecard" && scorecard && (
                   <span
                     aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-[#C25934]"
+                    className="w-2 h-2 rounded-full bg-brand"
                   />
                 )}
               </button>
@@ -782,12 +801,12 @@ export function CandidateDetailStage({
           <div className="space-y-5" role="tabpanel" aria-label="Overview">
             {/* Fair-Chance Context Banner */}
             {showFairChanceBanner && (
-              <div className="rounded-xl border border-[#F6DC9E] bg-[#FEF7E7] p-4 flex items-start gap-3">
+              <div className="rounded-xl border border-warm-border bg-warm-soft p-4 flex items-start gap-3">
                 <Sparkles
-                  className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5"
+                  className="w-4 h-4 text-warm shrink-0 mt-0.5"
                   aria-hidden="true"
                 />
-                <p className="text-sm text-[#92400E] leading-relaxed">
+                <p className="text-sm text-warm-text leading-relaxed">
                   {falseFlags.length > 0
                     ? `A keyword ATS would auto-reject on a paper gap. Parakh keeps ${firstName} in the running and verifies potential live in a 3-minute voice call.`
                     : `${unknownFlags.length} ${
@@ -800,25 +819,25 @@ export function CandidateDetailStage({
             )}
 
             {/* Single-Source Resume Criteria Checklist */}
-            <section className="bg-white rounded-xl border border-[#E7DDD1] shadow-[var(--shadow-card)] overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-[#E7DDD1] flex items-center justify-between gap-2">
-                <h2 className="font-display text-sm font-bold text-[#1C1917]">
+            <section className="bg-white rounded-xl border border-line shadow-[var(--shadow-card)] overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-2">
+                <h2 className="font-display text-sm font-bold text-ink">
                   Resume Criteria Checklist
                 </h2>
                 {candidate.flags.length > 0 && (
-                  <span className="text-xs text-[#78716C] tabular-nums">
+                  <span className="text-xs text-ink-muted tabular-nums">
                     {meetsCount} of {candidate.flags.length} on resume
                   </span>
                 )}
               </div>
 
               {candidate.flags.length === 0 ? (
-                <div className="px-5 py-6 text-sm text-[#78716C]">
+                <div className="px-5 py-6 text-sm text-ink-muted">
                   No criteria evaluated yet. Set up your role brief to map
                   resume evidence.
                 </div>
               ) : (
-                <ul className="divide-y divide-[#E7DDD1]">
+                <ul className="divide-y divide-line">
                   {candidate.flags.map((flag) => (
                     <li
                       key={`${candidate.id}-${flag.criterionId}`}
@@ -826,16 +845,16 @@ export function CandidateDetailStage({
                     >
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-[#1C1917] leading-snug">
+                          <span className="text-sm font-medium text-ink leading-snug">
                             {flag.label}
                           </span>
                           {flag.required === false && (
-                            <span className="rounded-full bg-[#F3ECE3] px-2 py-0.5 text-[11px] font-medium text-[#78716C]">
+                            <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-muted">
                               Optional
                             </span>
                           )}
                         </div>
-                        <p className="text-xs text-[#57534E] leading-relaxed">
+                        <p className="text-xs text-ink-secondary leading-relaxed">
                           {flag.evidence}
                         </p>
                       </div>
@@ -847,18 +866,18 @@ export function CandidateDetailStage({
             </section>
 
             {/* Collapsible Planned Call Agenda Accordion */}
-            <section className="bg-white rounded-xl border border-[#E7DDD1] overflow-hidden">
+            <section className="bg-white rounded-xl border border-line overflow-hidden">
               <button
                 type="button"
                 aria-expanded={agendaOpen}
                 onClick={() => setAgendaOpen((open) => !open)}
-                className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-[#FAF6F0]/60 transition-colors cursor-pointer"
+                className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-canvas/60 transition-colors cursor-pointer"
               >
                 <div className="min-w-0">
-                  <div className="font-display text-sm font-bold text-[#1C1917]">
+                  <div className="font-display text-sm font-bold text-ink">
                     Planned Call Agenda
                   </div>
-                  <div className="text-xs text-[#78716C] mt-0.5 tabular-nums">
+                  <div className="text-xs text-ink-muted mt-0.5 tabular-nums">
                     {candidate.probeQuestions.length}{" "}
                     {candidate.probeQuestions.length === 1
                       ? "follow-up question"
@@ -870,38 +889,38 @@ export function CandidateDetailStage({
                 </div>
                 {agendaOpen ? (
                   <ChevronDown
-                    className="w-4 h-4 text-[#78716C] shrink-0"
+                    className="w-4 h-4 text-ink-muted shrink-0"
                     aria-hidden="true"
                   />
                 ) : (
                   <ChevronRight
-                    className="w-4 h-4 text-[#78716C] shrink-0"
+                    className="w-4 h-4 text-ink-muted shrink-0"
                     aria-hidden="true"
                   />
                 )}
               </button>
 
               {agendaOpen && (
-                <div className="px-5 pb-4 pt-3 border-t border-[#E7DDD1] space-y-3.5">
+                <div className="px-5 pb-4 pt-3 border-t border-line space-y-3.5">
                   {candidate.probeQuestions.length > 0 ? (
-                    <ol className="space-y-2 list-decimal list-inside text-sm text-[#1C1917] tracking-normal leading-relaxed">
+                    <ol className="space-y-2 list-decimal list-inside text-sm text-ink tracking-normal leading-relaxed">
                       {candidate.probeQuestions.map((question, idx) => (
                         <li key={`${idx}-${question}`}>{question}</li>
                       ))}
                     </ol>
                   ) : (
-                    <p className="text-xs text-[#78716C]">
+                    <p className="text-xs text-ink-muted">
                       Asha will verify core role readiness and communication
                       fluency on the call.
                     </p>
                   )}
 
                   {compiledJd?.stage2Enabled && compiledJd.stage2Brief && (
-                    <div className="rounded-lg border border-[#E7DDD1] bg-[#FAF6F0] p-3.5 space-y-1">
-                      <div className="text-xs font-semibold text-[#9E4220]">
+                    <div className="rounded-lg border border-line bg-canvas p-3.5 space-y-1">
+                      <div className="text-xs font-semibold text-brand-text">
                         Part 2 · {stage2Label}
                       </div>
-                      <p className="text-xs text-[#57534E] tracking-normal leading-relaxed">
+                      <p className="text-xs text-ink-secondary tracking-normal leading-relaxed">
                         {compiledJd.stage2Brief}
                       </p>
                     </div>
@@ -916,28 +935,29 @@ export function CandidateDetailStage({
         {activeTab === "call" && (
           <div className="space-y-5" role="tabpanel" aria-label="Live Call">
             {/* White Call Card */}
-            <section className="bg-white rounded-xl border border-[#E7DDD1] p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5">
+            <section className="bg-white rounded-xl border border-line p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5">
               {/* Top Row: Asha Badge + 2-Step Progress Pill + Turn & Elapsed Timer */}
               <div className="flex flex-wrap items-center justify-between gap-2.5">
                 <div className="inline-flex items-center gap-2 min-w-0">
                   <span
                     aria-hidden="true"
-                    className="w-7 h-7 rounded-full bg-[#FDF1EC] border border-[#F2C7B6] flex items-center justify-center text-xs font-bold text-[#9E4220] shrink-0"
+                    className="w-7 h-7 rounded-full bg-brand-soft border border-brand-border flex items-center justify-center text-xs font-bold text-brand-text shrink-0"
                   >
                     A
                   </span>
-                  <span className="text-sm font-semibold text-[#1C1917] tracking-normal leading-relaxed">
+                  <span className="text-sm font-semibold text-ink tracking-normal leading-relaxed">
                     Asha · {displayLangName}
                   </span>
                   <AshaSpeakingBars active={session.deckState === "SPEAK"} />
                 </div>
 
+                {session.callStatus !== "idle" && (
                 <div className="flex flex-wrap items-center gap-2">
                   <span
                     className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
                       effectiveStage === 2
-                        ? "border-[#F2C7B6] bg-[#FDF1EC] text-[#9E4220] font-semibold"
-                        : "border-[#E7DDD1] bg-[#FAF6F0] text-[#57534E]"
+                        ? "border-brand-border bg-brand-soft text-brand-text font-semibold"
+                        : "border-line bg-canvas text-ink-secondary"
                     }`}
                   >
                     {compiledJd && !compiledJd.stage2Enabled
@@ -947,19 +967,44 @@ export function CandidateDetailStage({
                         : "Part 1 of 2 · Quick Questions"}
                   </span>
 
-                  <span className="inline-flex items-center gap-1.5 text-xs text-[#78716C] tabular-nums">
+                  <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted tabular-nums">
                     <span>
                       Turn {session.turnCount} / {session.maxTurns}
                     </span>
-                    <span aria-hidden="true" className="text-[#D4C5B3]">
+                    <span aria-hidden="true" className="text-line-strong">
                       ·
                     </span>
                     <span>{formatClock(displayElapsedSec)}</span>
                   </span>
                 </div>
+                )}
               </div>
 
-              {/* Centerpiece VoiceOrb + Warm State Line */}
+              {/* Pre-call: compact briefing instead of an idle orb. Orb appears once the call starts. */}
+              {session.callStatus === "idle" ? (
+                <div className="rounded-xl border border-line bg-canvas/60 p-4 sm:p-5 flex items-start sm:items-center gap-4">
+                  <div
+                    aria-hidden="true"
+                    className="w-12 h-12 rounded-full bg-brand-soft border border-brand-border flex items-center justify-center shrink-0"
+                  >
+                    <Mic className="w-5 h-5 text-brand" />
+                  </div>
+                  <div className="min-w-0 space-y-1">
+                    <p className="text-sm font-semibold text-ink">
+                      Ready to screen {firstName} with Asha
+                    </p>
+                    <p className="text-xs text-ink-secondary leading-relaxed tabular-nums">
+                      ~3 min · {displayLangName} ·{" "}
+                      {candidate.probeQuestions.length}{" "}
+                      {candidate.probeQuestions.length === 1
+                        ? "follow-up question"
+                        : "follow-up questions"}
+                      {compiledJd?.stage2Enabled ? ` · ${stage2Label}` : ""}.
+                      The transcript appears below once the call starts.
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <div className="py-2 flex flex-col items-center gap-3">
                 <VoiceOrb
                   deckState={session.deckState}
@@ -970,22 +1015,23 @@ export function CandidateDetailStage({
                 />
 
                 <div className="text-center space-y-1">
-                  <p className="text-sm font-medium text-[#1C1917]">
+                  <p className="text-sm font-medium text-ink">
                     {orbStatusLine}
                   </p>
                   {session.isRecording && (
-                    <p className="text-xs font-medium text-[#1F6E4A] tabular-nums">
+                    <p className="text-xs font-medium text-success tabular-nums">
                       Recording · {formatClock(session.recordingSeconds)}
                     </p>
                   )}
                 </div>
               </div>
+              )}
 
               {/* Inline Mic Notice */}
               {session.micNotice && (
                 <div
                   role="status"
-                  className="rounded-xl border border-[#F6DC9E] bg-[#FEF7E7] px-3.5 py-2.5 text-xs text-[#92400E] text-center leading-relaxed"
+                  className="rounded-xl border border-warm-border bg-warm-soft px-3.5 py-2.5 text-xs text-warm-text text-center leading-relaxed"
                 >
                   {session.micNotice}
                 </div>
@@ -995,7 +1041,7 @@ export function CandidateDetailStage({
               {session.error && (
                 <div
                   role="alert"
-                  className="rounded-xl border border-[#F5C2C2] bg-[#FDF0F0] px-4 py-3 text-xs text-[#9B2C2C] flex flex-wrap items-center justify-between gap-2.5"
+                  className="rounded-xl border border-danger-border bg-danger-soft px-4 py-3 text-xs text-danger-text flex flex-wrap items-center justify-between gap-2.5"
                 >
                   <div className="flex items-start gap-2 min-w-0 flex-1">
                     <AlertCircle
@@ -1011,7 +1057,7 @@ export function CandidateDetailStage({
                       <button
                         type="button"
                         onClick={onOpenInspector}
-                        className="rounded-lg border border-[#F2C7B6] bg-white px-2.5 py-1 text-xs font-semibold text-[#9E4220] hover:bg-[#FDF1EC] transition-colors cursor-pointer"
+                        className="rounded-lg border border-brand-border bg-white px-2.5 py-1 text-xs font-semibold text-brand-text hover:bg-brand-soft transition-colors cursor-pointer"
                       >
                         Add API Key
                       </button>
@@ -1019,7 +1065,7 @@ export function CandidateDetailStage({
                     <button
                       type="button"
                       onClick={session.clearError}
-                      className="text-xs font-medium text-[#9B2C2C] underline underline-offset-2 cursor-pointer"
+                      className="text-xs font-medium text-danger-text underline underline-offset-2 cursor-pointer"
                     >
                       Dismiss
                     </button>
@@ -1028,7 +1074,11 @@ export function CandidateDetailStage({
               )}
 
               {/* Call Control Bar (strictly wired to real useVoiceSession actions) */}
-              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+              <div
+                className={`flex flex-wrap items-center gap-2.5 pt-1 ${
+                  session.callStatus === "idle" ? "justify-start" : "justify-center"
+                }`}
+              >
                 {!isCallActive ? (
                   <>
                     <button
@@ -1040,15 +1090,15 @@ export function CandidateDetailStage({
                       onClick={handleStartCall}
                       className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         headerPrimaryAction
-                          ? "border border-[#D4C5B3] bg-white text-[#1C1917] hover:bg-[#F3ECE3]"
-                          : "bg-[#C25934] hover:bg-[#A64726] text-white"
+                          ? "border border-line-strong bg-white text-ink hover:bg-subtle"
+                          : "bg-brand hover:bg-brand-hover text-white"
                       }`}
                     >
                       <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>
                         {session.callStatus === "complete"
-                          ? "Start New Call"
-                          : "Start Voice Call"}
+                          ? "Start New Screen"
+                          : "Start Voice Screen"}
                       </span>
                     </button>
 
@@ -1056,12 +1106,12 @@ export function CandidateDetailStage({
                       <button
                         type="button"
                         onClick={handleToggleSampleAudio}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#D4C5B3] bg-white px-4 py-2.5 text-xs font-medium text-[#57534E] hover:text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-white px-4 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer"
                       >
                         {isPlayingSample ? (
                           <>
                             <Square
-                              className="w-3.5 h-3.5 fill-current text-[#C25934]"
+                              className="w-3.5 h-3.5 fill-current text-brand"
                               aria-hidden="true"
                             />
                             <span>Stop sample</span>
@@ -1069,7 +1119,7 @@ export function CandidateDetailStage({
                         ) : (
                           <>
                             <Play
-                              className="w-3.5 h-3.5 fill-current text-[#C25934]"
+                              className="w-3.5 h-3.5 fill-current text-brand"
                               aria-hidden="true"
                             />
                             <span>Hear Asha (8s Hinglish sample)</span>
@@ -1084,7 +1134,7 @@ export function CandidateDetailStage({
                     <div
                       role="group"
                       aria-label="Voice input mode"
-                      className="inline-flex items-center rounded-full border border-[#E7DDD1] bg-[#FAF6F0] p-0.5 text-xs"
+                      className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5 text-xs"
                     >
                       <button
                         type="button"
@@ -1092,8 +1142,8 @@ export function CandidateDetailStage({
                         onClick={() => session.setRecordingMode("vad")}
                         className={`rounded-full px-3 py-1.5 font-medium transition-colors cursor-pointer ${
                           session.recordingMode === "vad"
-                            ? "bg-white text-[#1C1917] shadow-xs"
-                            : "text-[#57534E] hover:text-[#1C1917]"
+                            ? "bg-white text-ink shadow-xs"
+                            : "text-ink-secondary hover:text-ink"
                         }`}
                       >
                         Hands-Free
@@ -1104,8 +1154,8 @@ export function CandidateDetailStage({
                         onClick={() => session.setRecordingMode("ptt")}
                         className={`rounded-full px-3 py-1.5 font-medium transition-colors cursor-pointer ${
                           session.recordingMode === "ptt"
-                            ? "bg-white text-[#1C1917] shadow-xs"
-                            : "text-[#57534E] hover:text-[#1C1917]"
+                            ? "bg-white text-ink shadow-xs"
+                            : "text-ink-secondary hover:text-ink"
                         }`}
                       >
                         Tap to Speak
@@ -1117,7 +1167,7 @@ export function CandidateDetailStage({
                       <button
                         type="button"
                         onClick={session.stopRecording}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-[#1F6E4A] hover:bg-[#165237] px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-full bg-success hover:bg-success-text px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                         <span>Done Speaking / Send</span>
@@ -1129,10 +1179,10 @@ export function CandidateDetailStage({
                       <button
                         type="button"
                         onClick={session.bargeInStop}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-4 py-2 text-sm font-medium text-[#1C1917] transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-white hover:bg-subtle px-4 py-2 text-sm font-medium text-ink transition-colors cursor-pointer"
                       >
                         <VolumeX
-                          className="w-4 h-4 text-[#57534E] shrink-0"
+                          className="w-4 h-4 text-ink-secondary shrink-0"
                           aria-hidden="true"
                         />
                         <span>Interrupt</span>
@@ -1148,7 +1198,7 @@ export function CandidateDetailStage({
                           onClick={() => {
                             void session.startRecording();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-[#C25934] hover:bg-[#A64726] px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-full bg-brand hover:bg-brand-hover px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
                         >
                           <Mic className="w-4 h-4 shrink-0" aria-hidden="true" />
                           <span>Tap to Speak</span>
@@ -1159,10 +1209,10 @@ export function CandidateDetailStage({
                           onClick={() => {
                             void session.startRecording();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-4 py-2 text-sm font-medium text-[#1C1917] transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-white hover:bg-subtle px-4 py-2 text-sm font-medium text-ink transition-colors cursor-pointer"
                         >
                           <Mic
-                            className="w-4 h-4 text-[#57534E] shrink-0"
+                            className="w-4 h-4 text-ink-secondary shrink-0"
                             aria-hidden="true"
                           />
                           <span>Speak Now</span>
@@ -1179,7 +1229,7 @@ export function CandidateDetailStage({
                       onClick={() => {
                         void session.endAndScore();
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-[#C53030] hover:bg-[#9B2C2C] disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-full bg-danger hover:bg-danger-hover disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
                     >
                       <PhoneOff
                         className="w-4 h-4 shrink-0"
@@ -1192,12 +1242,12 @@ export function CandidateDetailStage({
               </div>
 
               {/* Quiet Collapsible Prefer Typing Drawer */}
-              <div className="border-t border-[#E7DDD1] pt-3">
+              <div className="border-t border-line pt-3">
                 <button
                   type="button"
                   aria-expanded={typingOpen}
                   onClick={() => setTypingOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#78716C] hover:text-[#1C1917] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink transition-colors cursor-pointer"
                 >
                   {typingOpen ? (
                     <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1223,12 +1273,12 @@ export function CandidateDetailStage({
                             ? "Type a reply to Asha…"
                             : "Start the voice call first to type replies"
                         }
-                        className="flex-1 min-w-0 rounded-lg border border-[#D4C5B3] bg-[#FAF6F0]/60 px-3.5 py-2.5 text-sm text-[#1C1917] placeholder:text-[#78716C] tracking-normal leading-relaxed focus:outline-none focus:border-[#C25934] focus:bg-white disabled:opacity-60"
+                        className="flex-1 min-w-0 rounded-lg border border-line-strong bg-canvas/60 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted tracking-normal leading-relaxed focus:outline-none focus:border-brand focus:bg-white disabled:opacity-60"
                       />
                       <button
                         type="submit"
                         disabled={!canSendText || !textDraft.trim()}
-                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2.5 text-sm font-medium text-[#1C1917] transition-colors cursor-pointer shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer shrink-0"
                       >
                         <Send className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>Send</span>
@@ -1237,7 +1287,7 @@ export function CandidateDetailStage({
 
                     {/* Recruiter-only role-aware quick-reply test chips */}
                     <div className="space-y-1.5">
-                      <p className="text-[11px] font-medium text-[#78716C]">
+                      <p className="text-xs font-medium text-ink-muted">
                         Quick test replies (Recruiter mode only)
                       </p>
                       <div className="flex flex-wrap gap-1.5">
@@ -1250,7 +1300,7 @@ export function CandidateDetailStage({
                               if (!canSendText) return;
                               void session.sendTextReply(chip);
                             }}
-                            className="rounded-full border border-[#E7DDD1] bg-[#FAF6F0] hover:bg-[#F3ECE3] hover:border-[#D4C5B3] disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs text-[#57534E] hover:text-[#1C1917] transition-colors cursor-pointer text-left"
+                            className="rounded-full border border-line bg-canvas hover:bg-subtle hover:border-line-strong disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
                           >
                             {chip}
                           </button>
@@ -1262,15 +1312,16 @@ export function CandidateDetailStage({
               </div>
             </section>
 
-            {/* Live & Saved Transcript Card */}
-            <section className="bg-white rounded-xl border border-[#E7DDD1] p-5 shadow-[var(--shadow-card)] space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E7DDD1] pb-3">
+            {/* Live & Saved Transcript Card (hidden pre-call when empty) */}
+            {(displayTranscript.length > 0 || session.callStatus !== "idle") && (
+            <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)] space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                 <div className="flex items-baseline gap-2">
-                  <h2 className="font-display text-sm font-bold text-[#1C1917]">
+                  <h2 className="font-display text-sm font-bold text-ink">
                     Conversation Transcript
                   </h2>
                   {displayTranscript.length > 0 && (
-                    <span className="text-xs text-[#78716C] tabular-nums">
+                    <span className="text-xs text-ink-muted tabular-nums">
                       {displayTranscript.length}{" "}
                       {displayTranscript.length === 1 ? "turn" : "turns"}
                     </span>
@@ -1305,17 +1356,17 @@ export function CandidateDetailStage({
               </div>
 
               {displayTranscript.length === 0 ? (
-                <p className="text-sm text-[#78716C] text-center py-6">
+                <p className="text-sm text-ink-muted text-center py-6">
                   Transcript will appear here live as Asha and {firstName}{" "}
                   speak.
                 </p>
               ) : activeTranscriptTranslation ? (
-                <div className="rounded-xl border border-[#E7DDD1] bg-[#FAF6F0] p-4 space-y-2">
-                  <div className="text-sm text-[#1C1917] whitespace-pre-line tracking-normal leading-relaxed">
+                <div className="rounded-xl border border-line bg-canvas p-4 space-y-2">
+                  <div className="text-sm text-ink whitespace-pre-line tracking-normal leading-relaxed">
                     {activeTranscriptTranslation.text}
                   </div>
                   {activeTranscriptTranslation.truncatedNote && (
-                    <p className="text-xs text-[#78716C]">
+                    <p className="text-xs text-ink-muted">
                       {activeTranscriptTranslation.truncatedNote}
                     </p>
                   )}
@@ -1336,14 +1387,14 @@ export function CandidateDetailStage({
                           <div className="flex items-center gap-3 py-1">
                             <span
                               aria-hidden="true"
-                              className="h-px flex-1 bg-[#E7DDD1]"
+                              className="h-px flex-1 bg-line"
                             />
-                            <span className="text-xs font-medium text-[#9E4220] px-2">
+                            <span className="text-xs font-medium text-brand-text px-2">
                               Part 2 · {stage2Label}
                             </span>
                             <span
                               aria-hidden="true"
-                              className="h-px flex-1 bg-[#E7DDD1]"
+                              className="h-px flex-1 bg-line"
                             />
                           </div>
                         )}
@@ -1354,19 +1405,19 @@ export function CandidateDetailStage({
                           }`}
                         >
                           <span
-                            className={`text-[11px] mb-1 px-1 ${
+                            className={`text-xs mb-1 px-1 ${
                               isAsha
-                                ? "font-semibold text-[#9E4220]"
-                                : "font-medium text-[#78716C]"
+                                ? "font-semibold text-brand-text"
+                                : "font-medium text-ink-muted"
                             }`}
                           >
                             {isAsha ? "Asha" : candidate.name}
                           </span>
                           <div
-                            className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm text-[#1C1917] tracking-normal leading-relaxed ${
+                            className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm text-ink tracking-normal leading-relaxed ${
                               isAsha
-                                ? "rounded-tl-sm bg-[#FDF1EC] border border-[#F2C7B6]/70"
-                                : "rounded-tr-sm bg-[#F3ECE3] border border-[#E7DDD1]"
+                                ? "rounded-tl-sm bg-brand-soft border border-brand-border/70"
+                                : "rounded-tr-sm bg-subtle border border-line"
                             }`}
                           >
                             {turn.text}
@@ -1378,6 +1429,7 @@ export function CandidateDetailStage({
                 </div>
               )}
             </section>
+            )}
           </div>
         )}
 
@@ -1385,15 +1437,15 @@ export function CandidateDetailStage({
         {activeTab === "scorecard" && (
           <div className="space-y-5" role="tabpanel" aria-label="Scorecard">
             {isScoring ? (
-              <section className="bg-white rounded-xl border border-[#E7DDD1] p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-3">
+              <section className="bg-white rounded-xl border border-line p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-3">
                 <Loader2
-                  className="w-7 h-7 text-[#C25934] animate-spin mx-auto"
+                  className="w-7 h-7 text-brand animate-spin mx-auto"
                   aria-hidden="true"
                 />
-                <h2 className="font-display text-base font-bold text-[#1C1917]">
+                <h2 className="font-display text-base font-bold text-ink">
                   Building calibrated scorecard from the conversation…
                 </h2>
-                <p className="text-xs text-[#78716C] max-w-sm mx-auto leading-relaxed">
+                <p className="text-xs text-ink-muted max-w-sm mx-auto leading-relaxed">
                   Checking role requirements against what {firstName} shared and
                   pulling verbatim quotes.
                 </p>
@@ -1401,18 +1453,18 @@ export function CandidateDetailStage({
             ) : scorecardError ? (
               <section
                 role="alert"
-                className="bg-white rounded-xl border border-[#F5C2C2] p-6 shadow-[var(--shadow-card)] space-y-4"
+                className="bg-white rounded-xl border border-danger-border p-6 shadow-[var(--shadow-card)] space-y-4"
               >
                 <div className="flex items-start gap-3">
                   <AlertCircle
-                    className="w-5 h-5 text-[#C53030] shrink-0 mt-0.5"
+                    className="w-5 h-5 text-danger shrink-0 mt-0.5"
                     aria-hidden="true"
                   />
                   <div className="space-y-1">
-                    <h2 className="font-display text-base font-bold text-[#1C1917]">
+                    <h2 className="font-display text-base font-bold text-ink">
                       Couldn&apos;t generate scorecard
                     </h2>
-                    <p className="text-sm text-[#9B2C2C] leading-relaxed">
+                    <p className="text-sm text-danger-text leading-relaxed">
                       {scorecardError.message}
                     </p>
                   </div>
@@ -1422,7 +1474,7 @@ export function CandidateDetailStage({
                   <button
                     type="button"
                     onClick={onRetryScoring}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-[#C25934] hover:bg-[#A64726] px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
                     <span>Retry Scoring</span>
@@ -1431,7 +1483,7 @@ export function CandidateDetailStage({
                     <button
                       type="button"
                       onClick={onOpenInspector}
-                      className="rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-4 py-2.5 text-sm font-medium text-[#1C1917] transition-colors cursor-pointer"
+                      className="rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
                     >
                       Add API Key
                     </button>
@@ -1439,12 +1491,12 @@ export function CandidateDetailStage({
                 </div>
               </section>
             ) : !scorecard ? (
-              <section className="bg-white rounded-xl border border-[#E7DDD1] p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-4">
+              <section className="bg-white rounded-xl border border-line p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-4">
                 <div className="space-y-1.5">
-                  <h2 className="font-display text-base font-bold text-[#1C1917]">
+                  <h2 className="font-display text-base font-bold text-ink">
                     No scorecard yet
                   </h2>
-                  <p className="text-sm text-[#57534E] max-w-md mx-auto leading-relaxed">
+                  <p className="text-sm text-ink-secondary max-w-md mx-auto leading-relaxed">
                     Run a 3-minute voice call to generate an evidence-backed
                     hiring scorecard.
                   </p>
@@ -1452,7 +1504,7 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={() => onTabChange("call")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-4 py-2.5 text-sm font-medium text-[#1C1917] transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
                 >
                   <span>Go to Live Call</span>
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1464,18 +1516,18 @@ export function CandidateDetailStage({
                 {scorecard.shortCallGuardTriggered && (
                   <div
                     role="alert"
-                    className="rounded-xl border border-[#F6DC9E] bg-[#FEF7E7] p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
+                    className="rounded-xl border border-warm-border bg-warm-soft p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
                   >
                     <div className="flex items-start gap-2.5 min-w-0">
                       <AlertTriangle
-                        className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5"
+                        className="w-4 h-4 text-warm shrink-0 mt-0.5"
                         aria-hidden="true"
                       />
                       <div className="space-y-0.5">
-                        <div className="text-sm font-semibold text-[#92400E]">
+                        <div className="text-sm font-semibold text-warm-text">
                           Short call — fewer than 2 answers captured
                         </div>
-                        <p className="text-xs text-[#92400E]/90 leading-relaxed">
+                        <p className="text-xs text-warm-text/90 leading-relaxed">
                           Not enough conversation was captured for a reliable
                           shortlist. Run a fresh screen with {firstName}.
                         </p>
@@ -1485,7 +1537,7 @@ export function CandidateDetailStage({
                       type="button"
                       disabled={!compiledJd}
                       onClick={handleRescreen}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-[#B45309] bg-white hover:bg-[#FEF3C7] disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-[#92400E] transition-colors shrink-0 cursor-pointer"
+                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-warm bg-white hover:bg-warm-tint disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-warm-text transition-colors shrink-0 cursor-pointer"
                     >
                       <RotateCcw
                         className="w-3.5 h-3.5 shrink-0"
@@ -1500,7 +1552,7 @@ export function CandidateDetailStage({
                 {(() => {
                   const verdictMeta = getVerdictMeta(scorecard.verdict);
                   return (
-                    <section className="bg-white rounded-xl border border-[#E7DDD1] p-5 shadow-[var(--shadow-card)] space-y-4">
+                    <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)] space-y-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
                           <span
@@ -1526,7 +1578,7 @@ export function CandidateDetailStage({
                           </span>
 
                           {hasLowConfidence && (
-                            <span className="inline-flex items-center rounded-full border border-[#F6DC9E] bg-[#FEF7E7] px-3 py-1 text-xs font-medium text-[#92400E]">
+                            <span className="inline-flex items-center rounded-full border border-warm-border bg-warm-soft px-3 py-1 text-xs font-medium text-warm-text">
                               Moderate confidence — review candidate quotes
                               below
                             </span>
@@ -1563,14 +1615,14 @@ export function CandidateDetailStage({
                       </div>
 
                       <div className="space-y-1.5">
-                        <p className="text-sm text-[#1C1917] tracking-normal leading-relaxed">
+                        <p className="text-sm text-ink tracking-normal leading-relaxed">
                           {activeSummaryTranslation
                             ? activeSummaryTranslation.text
                             : summarySourceText ||
                               "Scorecard generated from the completed voice screening."}
                         </p>
                         {activeSummaryTranslation?.truncatedNote && (
-                          <p className="text-xs text-[#78716C]">
+                          <p className="text-xs text-ink-muted">
                             {activeSummaryTranslation.truncatedNote}
                           </p>
                         )}
@@ -1580,44 +1632,40 @@ export function CandidateDetailStage({
                 })()}
 
                 {/* 4 Score Progress Bars */}
-                <section className="bg-white rounded-xl border border-[#E7DDD1] p-5 shadow-[var(--shadow-card)]">
+                <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)]">
                   <div className="grid sm:grid-cols-2 gap-4">
                     {(
                       [
                         {
                           label: "Role Fit",
                           value: clampScore(scorecard.scores.roleFit),
-                          barColor: "bg-[#C25934]",
                         },
                         {
                           label: "Communication",
                           value: clampScore(scorecard.scores.communication),
-                          barColor: "bg-[#C25934]",
                         },
                         {
                           label: "Applied Round",
                           value: clampScore(scorecard.scores.appliedRound),
-                          barColor: "bg-[#1F6E4A]",
                         },
                         {
                           label: "Requirements Match",
                           value: clampScore(scorecard.scores.policyMatch),
-                          barColor: "bg-[#1F6E4A]",
                         },
                       ] as const
                     ).map((metric) => (
                       <div key={metric.label} className="space-y-1.5">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xs font-medium text-[#57534E]">
+                          <span className="text-xs font-medium text-ink-secondary">
                             {metric.label}
                           </span>
-                          <span className="text-sm font-semibold text-[#1C1917] tabular-nums">
+                          <span className="text-sm font-semibold text-ink tabular-nums">
                             {metric.value}/100
                           </span>
                         </div>
-                        <div className="h-2 rounded-full bg-[#F3ECE3] overflow-hidden">
+                        <div className="h-2 rounded-full bg-subtle overflow-hidden">
                           <div
-                            className={`h-full rounded-full ${metric.barColor} transition-all duration-500`}
+                            className={`h-full rounded-full ${getScoreBarClass(metric.value)} transition-all duration-500`}
                             style={{ width: `${metric.value}%` }}
                           />
                         </div>
@@ -1628,13 +1676,13 @@ export function CandidateDetailStage({
 
                 {/* Updated Requirements Status */}
                 {auditFlags.length > 0 && (
-                  <section className="bg-white rounded-xl border border-[#E7DDD1] shadow-[var(--shadow-card)] overflow-hidden">
-                    <div className="px-5 py-3.5 border-b border-[#E7DDD1]">
-                      <h2 className="font-display text-sm font-bold text-[#1C1917]">
+                  <section className="bg-white rounded-xl border border-line shadow-[var(--shadow-card)] overflow-hidden">
+                    <div className="px-5 py-3.5 border-b border-line">
+                      <h2 className="font-display text-sm font-bold text-ink">
                         Updated Requirements Status
                       </h2>
                     </div>
-                    <ul className="divide-y divide-[#E7DDD1]">
+                    <ul className="divide-y divide-line">
                       {auditFlags.map((flag) => {
                         const paperStatus = candidate.facts
                           ? (candidate.facts.criterionClaims?.[flag.criterionId]
@@ -1650,16 +1698,16 @@ export function CandidateDetailStage({
                           >
                             <div className="min-w-0 flex-1 space-y-1">
                               <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-medium text-[#1C1917] leading-snug">
+                                <span className="text-sm font-medium text-ink leading-snug">
                                   {flag.label}
                                 </span>
                                 {flag.required === false && (
-                                  <span className="rounded-full bg-[#F3ECE3] px-2 py-0.5 text-[11px] font-medium text-[#78716C]">
+                                  <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-muted">
                                     Optional
                                   </span>
                                 )}
                               </div>
-                              <p className="text-xs text-[#57534E] leading-relaxed">
+                              <p className="text-xs text-ink-secondary leading-relaxed">
                                 {flag.evidence}
                               </p>
                             </div>
@@ -1675,8 +1723,8 @@ export function CandidateDetailStage({
                 )}
 
                 {/* Verbatim Candidate Quotes */}
-                <section className="bg-white rounded-xl border border-[#E7DDD1] p-5 shadow-[var(--shadow-card)] space-y-3">
-                  <h2 className="font-display text-sm font-bold text-[#1C1917]">
+                <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)] space-y-3">
+                  <h2 className="font-display text-sm font-bold text-ink">
                     Verbatim Quotes
                   </h2>
                   {scorecard.quotes.length > 0 ? (
@@ -1684,14 +1732,14 @@ export function CandidateDetailStage({
                       {scorecard.quotes.map((quote, idx) => (
                         <blockquote
                           key={`${idx}-${quote}`}
-                          className="border-l-2 border-[#C25934] pl-3.5 py-0.5 text-sm text-[#1C1917] italic tracking-normal leading-relaxed"
+                          className="border-l-2 border-brand pl-3.5 py-0.5 text-sm text-ink italic tracking-normal leading-relaxed"
                         >
                           &ldquo;{quote}&rdquo;
                         </blockquote>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-[#78716C]">
+                    <p className="text-xs text-ink-muted">
                       No verbatim quotes were captured from this call.
                     </p>
                   )}
@@ -1703,14 +1751,14 @@ export function CandidateDetailStage({
                     <button
                       type="button"
                       onClick={() => onTabChange("call")}
-                      className="rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-3.5 py-2 text-xs font-medium text-[#1C1917] transition-colors cursor-pointer"
+                      className="rounded-lg border border-line-strong bg-white hover:bg-subtle px-3.5 py-2 text-xs font-medium text-ink transition-colors cursor-pointer"
                     >
                       View Transcript
                     </button>
                     <button
                       type="button"
                       onClick={onOpenInspector}
-                      className="text-xs font-medium text-[#78716C] hover:text-[#1C1917] underline underline-offset-4 transition-colors cursor-pointer"
+                      className="text-xs font-medium text-ink-muted hover:text-ink underline underline-offset-4 transition-colors cursor-pointer"
                     >
                       View AI confidence breakdown
                     </button>
@@ -1720,7 +1768,7 @@ export function CandidateDetailStage({
                     <button
                       type="button"
                       onClick={onNextUnscreened}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#D4C5B3] bg-white hover:bg-[#F3ECE3] px-3.5 py-2 text-xs font-semibold text-[#1C1917] transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle px-3.5 py-2 text-xs font-semibold text-ink transition-colors cursor-pointer"
                     >
                       <span>Next Unscreened Applicant</span>
                       <ArrowRight

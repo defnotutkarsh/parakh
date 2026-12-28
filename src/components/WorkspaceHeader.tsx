@@ -136,7 +136,7 @@ export function WorkspaceHeader({
   return (
     <header
       ref={headerRef}
-      className="sticky top-0 z-30 shrink-0 bg-white border-b border-[#E7DDD1]"
+      className="sticky top-0 z-30 shrink-0 bg-white border-b border-line"
     >
       <div className="h-14 px-3 sm:px-5 flex items-center justify-between gap-2 sm:gap-3">
         {/* Left: Brand Mark + Campaign Switcher + Role Brief */}
@@ -147,7 +147,7 @@ export function WorkspaceHeader({
               type="button"
               onClick={handleLogoClick}
               aria-label="Parakh home"
-              className="inline-flex items-center gap-2 rounded-lg p-1 sm:py-1 sm:pl-0 sm:pr-1.5 text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C25934]/40 transition-opacity cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg p-1 sm:py-1 sm:pl-0 sm:pr-1.5 text-left hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/40 transition-opacity cursor-pointer"
             >
               <svg
                 viewBox="0 0 32 32"
@@ -165,10 +165,10 @@ export function WorkspaceHeader({
                 />
               </svg>
               <span className="hidden sm:inline-flex items-baseline gap-1.5 whitespace-nowrap">
-                <span className="font-display text-[17px] sm:text-[18px] font-bold tracking-[-0.02em] text-[#1C1917]">
+                <span className="font-display text-[17px] sm:text-[18px] font-bold tracking-[-0.02em] text-ink">
                   Parakh
                 </span>
-                <span className="text-xs font-medium text-[#9E4220] tracking-normal leading-relaxed">
+                <span className="text-xs font-medium text-brand-text tracking-normal leading-relaxed">
                   परख
                 </span>
               </span>
@@ -178,9 +178,9 @@ export function WorkspaceHeader({
               <div
                 role="dialog"
                 aria-label="Leave active voice call?"
-                className="absolute left-0 top-full mt-2 w-64 rounded-xl border border-[#E7DDD1] bg-white p-3.5 shadow-[var(--shadow-popover)] z-50 space-y-3"
+                className="absolute left-0 top-full mt-2 w-64 rounded-xl border border-line bg-white p-3.5 shadow-[var(--shadow-popover)] z-50 space-y-3"
               >
-                <p className="text-xs text-[#1C1917] leading-relaxed">
+                <p className="text-xs text-ink leading-relaxed">
                   A voice screen is currently in progress. Stop the call and
                   return to the home screen?
                 </p>
@@ -188,7 +188,7 @@ export function WorkspaceHeader({
                   <button
                     type="button"
                     onClick={() => setOpenMenu(null)}
-                    className="rounded-lg border border-[#D4C5B3] bg-white px-2.5 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+                    className="rounded-lg border border-line-strong bg-white px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
                   >
                     Stay
                   </button>
@@ -198,7 +198,7 @@ export function WorkspaceHeader({
                       setOpenMenu(null);
                       onReturnHome();
                     }}
-                    className="rounded-lg bg-[#C53030] px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-[#9B2C2C] transition-colors cursor-pointer"
+                    className="rounded-lg bg-danger px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-danger-hover transition-colors cursor-pointer"
                   >
                     Leave Call
                   </button>
@@ -209,11 +209,11 @@ export function WorkspaceHeader({
 
           <span
             aria-hidden="true"
-            className="hidden sm:inline-block h-4 w-px bg-[#E7DDD1] shrink-0"
+            className="hidden sm:inline-block h-4 w-px bg-line shrink-0"
           />
 
           {/* Campaign Switcher Dropdown */}
-          <div className="relative min-w-0 flex-1 max-w-[128px] sm:flex-none sm:max-w-[260px] lg:max-w-[300px] xl:max-w-[360px]">
+          <div className="relative min-w-0 flex-1 max-w-[128px] sm:flex-initial sm:max-w-[260px] lg:max-w-[300px] xl:max-w-[360px]">
             <button
               type="button"
               aria-haspopup="menu"
@@ -222,11 +222,11 @@ export function WorkspaceHeader({
                 setConfirmingDelete(false);
                 setOpenMenu((prev) => (prev === "campaign" ? null : "campaign"));
               }}
-              className="w-full min-w-0 inline-flex items-center justify-between gap-1.5 rounded-lg border border-[#E7DDD1] bg-white px-2.5 py-1.5 text-xs sm:text-sm font-medium text-[#1C1917] hover:bg-[#FAF6F0] hover:border-[#D4C5B3] transition-colors cursor-pointer"
+              className="w-full min-w-0 inline-flex items-center justify-between gap-1.5 rounded-lg border border-line bg-white px-2.5 py-1.5 text-xs sm:text-sm font-medium text-ink hover:bg-canvas hover:border-line-strong transition-colors cursor-pointer"
             >
               <span className="truncate">{activeCampaign.name}</span>
               <ChevronDown
-                className="w-3.5 h-3.5 text-[#78716C] shrink-0"
+                className="w-3.5 h-3.5 text-ink-muted shrink-0"
                 aria-hidden="true"
               />
             </button>
@@ -235,9 +235,9 @@ export function WorkspaceHeader({
               <div
                 role="menu"
                 aria-label="Hiring roles"
-                className="absolute left-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] rounded-xl border border-[#E7DDD1] bg-white p-1.5 shadow-[var(--shadow-popover)] z-50"
+                className="absolute left-0 top-full mt-2 w-72 max-w-[calc(100vw-24px)] rounded-xl border border-line bg-white p-1.5 shadow-[var(--shadow-popover)] z-50"
               >
-                <div className="px-2.5 py-1.5 text-xs font-medium text-[#78716C]">
+                <div className="px-2.5 py-1.5 text-xs font-medium text-ink-muted">
                   Saved Roles
                 </div>
 
@@ -256,20 +256,20 @@ export function WorkspaceHeader({
                         }}
                         className={`w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-sm transition-colors cursor-pointer ${
                           isActive
-                            ? "bg-[#FDF1EC] text-[#9E4220] font-semibold"
-                            : "text-[#1C1917] hover:bg-[#FAF6F0]"
+                            ? "bg-brand-soft text-brand-text font-semibold"
+                            : "text-ink hover:bg-canvas"
                         }`}
                       >
                         <span className="min-w-0 flex-1 truncate">
                           {camp.name}
                         </span>
                         <span className="inline-flex items-center gap-1.5 shrink-0">
-                          <span className="text-xs text-[#78716C] tabular-nums">
+                          <span className="text-xs text-ink-muted tabular-nums">
                             {camp.candidates.length}
                           </span>
                           {isActive && (
                             <Check
-                              className="w-3.5 h-3.5 text-[#C25934]"
+                              className="w-3.5 h-3.5 text-brand"
                               aria-hidden="true"
                             />
                           )}
@@ -279,7 +279,7 @@ export function WorkspaceHeader({
                   })}
                 </div>
 
-                <div className="my-1.5 border-t border-[#E7DDD1]" />
+                <div className="my-1.5 border-t border-line" />
 
                 <div className="space-y-0.5">
                   <button
@@ -290,10 +290,10 @@ export function WorkspaceHeader({
                       setConfirmingDelete(false);
                       onCreateCampaign();
                     }}
-                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-[#1C1917] hover:bg-[#FAF6F0] transition-colors cursor-pointer"
+                    className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-ink hover:bg-canvas transition-colors cursor-pointer"
                   >
                     <Plus
-                      className="w-4 h-4 text-[#C25934] shrink-0"
+                      className="w-4 h-4 text-brand shrink-0"
                       aria-hidden="true"
                     />
                     <span>New Role</span>
@@ -308,7 +308,7 @@ export function WorkspaceHeader({
                         setConfirmingDelete(false);
                         onRestoreSampleCampaign();
                       }}
-                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-[#9E4220] hover:bg-[#FDF1EC] transition-colors cursor-pointer"
+                      className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-brand-text hover:bg-brand-soft transition-colors cursor-pointer"
                     >
                       <RotateCcw
                         className="w-3.5 h-3.5 shrink-0"
@@ -320,15 +320,15 @@ export function WorkspaceHeader({
 
                   {campaigns.length > 1 &&
                     (confirmingDelete ? (
-                      <div className="rounded-lg border border-[#F5C2C2] bg-[#FDF0F0] p-2.5 mt-1 space-y-2">
-                        <p className="text-xs text-[#9B2C2C] leading-snug">
+                      <div className="rounded-lg border border-danger-border bg-danger-soft p-2.5 mt-1 space-y-2">
+                        <p className="text-xs text-danger-text leading-snug">
                           Delete &ldquo;{activeCampaign.name}&rdquo;?
                         </p>
                         <div className="flex items-center justify-end gap-1.5">
                           <button
                             type="button"
                             onClick={() => setConfirmingDelete(false)}
-                            className="rounded-md border border-[#D4C5B3] bg-white px-2.5 py-1 text-xs font-medium text-[#1C1917] hover:bg-[#F3ECE3] transition-colors cursor-pointer"
+                            className="rounded-md border border-line-strong bg-white px-2.5 py-1 text-xs font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -339,7 +339,7 @@ export function WorkspaceHeader({
                               setConfirmingDelete(false);
                               setOpenMenu(null);
                             }}
-                            className="rounded-md bg-[#C53030] px-2.5 py-1 text-xs font-semibold text-white hover:bg-[#9B2C2C] transition-colors cursor-pointer"
+                            className="rounded-md bg-danger px-2.5 py-1 text-xs font-semibold text-white hover:bg-danger-hover transition-colors cursor-pointer"
                           >
                             Yes
                           </button>
@@ -350,7 +350,7 @@ export function WorkspaceHeader({
                         type="button"
                         role="menuitem"
                         onClick={() => setConfirmingDelete(true)}
-                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-[#9B2C2C] hover:bg-[#FDF0F0] transition-colors cursor-pointer"
+                        className="w-full flex items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm font-medium text-danger-text hover:bg-danger-soft transition-colors cursor-pointer"
                       >
                         <Trash2
                           className="w-3.5 h-3.5 shrink-0"
@@ -378,8 +378,8 @@ export function WorkspaceHeader({
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 sm:px-3 py-1.5 text-xs font-medium transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeCampaign.compiledJd
-                ? "border-[#E7DDD1] bg-[#FAF6F0] text-[#1C1917] hover:bg-[#F3ECE3] hover:border-[#D4C5B3]"
-                : "border-[#F2C7B6] bg-[#FDF1EC] text-[#9E4220] hover:bg-[#FCE6DC]"
+                ? "border-line bg-canvas text-ink hover:bg-subtle hover:border-line-strong"
+                : "border-brand-border bg-brand-soft text-brand-text hover:bg-brand-tint"
             }`}
           >
             <FileText className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -421,15 +421,15 @@ export function WorkspaceHeader({
               onClick={() =>
                 setOpenMenu((prev) => (prev === "export" ? null : "export"))
               }
-              className="inline-flex items-center gap-1 rounded-lg border border-[#E7DDD1] bg-white px-2 sm:px-2.5 py-1.5 text-xs font-medium text-[#1C1917] hover:bg-[#FAF6F0] hover:border-[#D4C5B3] transition-colors cursor-pointer"
+              className="inline-flex items-center gap-1 rounded-lg border border-line bg-white px-2 sm:px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-canvas hover:border-line-strong transition-colors cursor-pointer"
             >
               <Download
-                className="w-3.5 h-3.5 text-[#57534E] shrink-0"
+                className="w-3.5 h-3.5 text-ink-secondary shrink-0"
                 aria-hidden="true"
               />
               <span className="hidden md:inline">Export</span>
               <ChevronDown
-                className="hidden sm:block w-3 h-3 text-[#78716C] shrink-0"
+                className="hidden sm:block w-3 h-3 text-ink-muted shrink-0"
                 aria-hidden="true"
               />
             </button>
@@ -438,24 +438,24 @@ export function WorkspaceHeader({
               <div
                 role="menu"
                 aria-label="Export options"
-                className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-[#E7DDD1] bg-white p-1.5 shadow-[var(--shadow-popover)] z-50 space-y-0.5"
+                className="absolute right-0 top-full mt-2 w-64 rounded-xl border border-line bg-white p-1.5 shadow-[var(--shadow-popover)] z-50 space-y-0.5"
               >
                 <button
                   type="button"
                   role="menuitem"
                   disabled={totalCandidates === 0}
                   onClick={handleExportHiringReport}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[#FAF6F0] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-canvas disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1917]">
+                    <div className="text-sm font-medium text-ink">
                       Hiring Report (.csv)
                     </div>
-                    <div className="text-xs text-[#78716C]">
+                    <div className="text-xs text-ink-muted">
                       All applicants, scores &amp; quotes
                     </div>
                   </div>
-                  <span className="rounded-full bg-[#F3ECE3] px-2 py-0.5 text-xs font-medium text-[#57534E] tabular-nums shrink-0">
+                  <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-secondary tabular-nums shrink-0">
                     {totalCandidates}
                   </span>
                 </button>
@@ -465,17 +465,17 @@ export function WorkspaceHeader({
                   role="menuitem"
                   disabled={followUpCount === 0}
                   onClick={handleExportFollowUpList}
-                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-[#FAF6F0] disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
+                  className="w-full flex items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-canvas disabled:opacity-50 disabled:cursor-not-allowed transition-colors cursor-pointer"
                 >
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-[#1C1917]">
+                    <div className="text-sm font-medium text-ink">
                       Follow-up List (.csv)
                     </div>
-                    <div className="text-xs text-[#78716C]">
+                    <div className="text-xs text-ink-muted">
                       Unscreened, holds &amp; short calls
                     </div>
                   </div>
-                  <span className="rounded-full bg-[#FEF7E7] border border-[#F6DC9E] px-2 py-0.5 text-xs font-medium text-[#92400E] tabular-nums shrink-0">
+                  <span className="rounded-full bg-warm-soft border border-warm-border px-2 py-0.5 text-xs font-medium text-warm-text tabular-nums shrink-0">
                     {followUpCount}
                   </span>
                 </button>
@@ -495,15 +495,18 @@ export function WorkspaceHeader({
             }}
             className={`relative inline-flex items-center justify-center rounded-lg border p-2 transition-colors cursor-pointer ${
               inspectorOpen
-                ? "border-[#C25934] bg-[#FDF1EC] text-[#9E4220]"
-                : "border-[#E7DDD1] bg-white text-[#57534E] hover:text-[#1C1917] hover:bg-[#FAF6F0] hover:border-[#D4C5B3]"
+                ? "border-brand bg-brand-soft text-brand-text"
+                : "border-line bg-white text-ink-secondary hover:text-ink hover:bg-canvas hover:border-line-strong"
             }`}
           >
             <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+            <span className="hidden xl:inline ml-1.5 text-xs font-medium">
+              Inspector
+            </span>
             {byokActive && (
               <span
                 aria-hidden="true"
-                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#1F6E4A] ring-2 ring-white"
+                className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-success ring-2 ring-white"
               />
             )}
           </button>
