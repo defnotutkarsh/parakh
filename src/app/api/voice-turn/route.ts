@@ -594,6 +594,7 @@ export async function POST(request: Request) {
           messages: parallelMessages,
           temperature: state.stage === 2 ? 0.35 : 0.25,
           maxTokens: state.stage === 2 ? 140 : 120,
+          ...(state.stage === 2 ? { frequencyPenalty: 0.25 } : {}),
           apiKey: byokHeader,
         }),
       ]);
@@ -699,6 +700,7 @@ export async function POST(request: Request) {
         messages,
         temperature: nextStage === 2 ? 0.35 : 0.25,
         maxTokens: nextStage === 2 ? 140 : 120,
+        ...(nextStage === 2 ? { frequencyPenalty: 0.25 } : {}),
         apiKey: byokHeader,
       });
     }

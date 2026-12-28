@@ -528,6 +528,7 @@ export async function sarvamTts(params: {
         speaker,
         pace,
         temperature,
+        enable_preprocessing: false,
         output_audio_codec: "mp3",
       }),
     },
