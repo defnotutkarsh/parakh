@@ -102,7 +102,7 @@ export function getDisplayLanguageNative(lang: LanguageMode): string {
 export interface LanguagePickerProps {
   language: LanguageMode;
   onChange: (lang: LanguageMode) => void;
-  variant: "header" | "candidate";
+  variant: "sidebar" | "candidate";
   disabled?: boolean;
 }
 
@@ -128,7 +128,7 @@ export function LanguagePicker({
   const popoverId = useId();
 
   useEffect(() => {
-    if (!open || variant !== "header") return;
+    if (!open || variant !== "sidebar") return;
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -181,21 +181,21 @@ export function LanguagePicker({
                 onClick={() => handleSelect(opt.id)}
                 className={`group flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors tracking-normal leading-relaxed cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                   active
-                    ? "border-[#C25934] bg-[#FDF1EC] ring-1 ring-[#C25934]/20"
-                    : "border-[#E7DDD1] bg-white hover:border-[#D4C5B3] hover:bg-[#FAF6F0]"
+                    ? "border-ink bg-subtle ring-1 ring-ink/20"
+                    : "border-line bg-white hover:border-line-strong hover:bg-canvas"
                 }`}
               >
                 <span className="min-w-0 flex flex-col">
                   <span
                     className={`text-sm font-semibold tracking-normal leading-relaxed ${
-                      active ? "text-[#9E4220]" : "text-[#1C1917]"
+                      active ? "text-ink" : "text-ink"
                     }`}
                   >
                     {opt.native}
                   </span>
                   <span
                     className={`text-xs tracking-normal leading-relaxed ${
-                      active ? "text-[#9E4220]/85" : "text-[#57534E]"
+                      active ? "text-ink-secondary" : "text-ink-secondary"
                     }`}
                   >
                     {opt.english}
@@ -203,7 +203,7 @@ export function LanguagePicker({
                 </span>
                 {active && (
                   <Check
-                    className="w-4 h-4 text-[#C25934] shrink-0"
+                    className="w-4 h-4 text-ink-secondary shrink-0"
                     aria-hidden="true"
                   />
                 )}
@@ -218,8 +218,8 @@ export function LanguagePicker({
             onClick={() => setShowMore((prev) => !prev)}
             className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left text-xs font-medium tracking-normal leading-relaxed transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
               activeExtra && !showMore
-                ? "border-[#C25934] bg-[#FDF1EC] text-[#9E4220]"
-                : "border-dashed border-[#D4C5B3] bg-[#FAF6F0] text-[#57534E] hover:border-[#C25934] hover:text-[#1C1917]"
+                ? "border-ink bg-subtle text-ink"
+                : "border-dashed border-line-strong bg-canvas text-ink-secondary hover:border-ink hover:text-ink"
             }`}
           >
             <span>
@@ -239,7 +239,7 @@ export function LanguagePicker({
           <div
             role="radiogroup"
             aria-label="More Indian languages"
-            className="grid grid-cols-2 sm:grid-cols-3 gap-2 border-t border-[#E7DDD1] pt-2.5"
+            className="grid grid-cols-2 sm:grid-cols-3 gap-2 border-t border-line pt-2.5"
           >
             {EXTRA_LANGUAGES.map((opt) => {
               const active = normalized === opt.id;
@@ -253,21 +253,21 @@ export function LanguagePicker({
                   onClick={() => handleSelect(opt.id)}
                   className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors tracking-normal leading-relaxed cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
                     active
-                      ? "border-[#C25934] bg-[#FDF1EC] ring-1 ring-[#C25934]/20"
-                      : "border-[#E7DDD1] bg-white hover:border-[#D4C5B3] hover:bg-[#FAF6F0]"
+                      ? "border-ink bg-subtle ring-1 ring-ink/20"
+                      : "border-line bg-white hover:border-line-strong hover:bg-canvas"
                   }`}
                 >
                   <span className="min-w-0 flex flex-col">
                     <span
                       className={`text-sm font-semibold tracking-normal leading-relaxed ${
-                        active ? "text-[#9E4220]" : "text-[#1C1917]"
+                        active ? "text-ink" : "text-ink"
                       }`}
                     >
                       {opt.native}
                     </span>
                     <span
                       className={`text-xs tracking-normal leading-relaxed ${
-                        active ? "text-[#9E4220]/85" : "text-[#57534E]"
+                        active ? "text-ink-secondary" : "text-ink-secondary"
                       }`}
                     >
                       {opt.english}
@@ -275,7 +275,7 @@ export function LanguagePicker({
                   </span>
                   {active && (
                     <Check
-                      className="w-4 h-4 text-[#C25934] shrink-0"
+                      className="w-4 h-4 text-ink-secondary shrink-0"
                       aria-hidden="true"
                     />
                   )}
@@ -288,7 +288,7 @@ export function LanguagePicker({
     );
   }
 
-  // variant === "header"
+  // variant === "sidebar"
   const activeOption =
     ALL_LANGUAGES.find((opt) => opt.id === normalized) ?? PRIMARY_LANGUAGES[0];
 
@@ -310,21 +310,21 @@ export function LanguagePicker({
             onClick={() => handleSelect(opt.id)}
             className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-left transition-colors tracking-normal leading-relaxed cursor-pointer disabled:opacity-50 ${
               active
-                ? "border-[#C25934] bg-[#FDF1EC]"
-                : "border-transparent bg-white hover:border-[#E7DDD1] hover:bg-[#FAF6F0]"
+                ? "border-ink bg-subtle"
+                : "border-transparent bg-white hover:border-line hover:bg-canvas"
             }`}
           >
             <span className="min-w-0 flex flex-col">
               <span
                 className={`text-sm font-semibold tracking-normal leading-relaxed ${
-                  active ? "text-[#9E4220]" : "text-[#1C1917]"
+                  active ? "text-ink" : "text-ink"
                 }`}
               >
                 {opt.native}
               </span>
               <span
                 className={`text-xs tracking-normal leading-relaxed ${
-                  active ? "text-[#9E4220]/85" : "text-[#57534E]"
+                  active ? "text-ink-secondary" : "text-ink-secondary"
                 }`}
               >
                 {opt.english}
@@ -332,7 +332,7 @@ export function LanguagePicker({
             </span>
             {active && (
               <Check
-                className="w-4 h-4 text-[#C25934] shrink-0"
+                className="w-4 h-4 text-ink-secondary shrink-0"
                 aria-hidden="true"
               />
             )}
@@ -353,25 +353,15 @@ export function LanguagePicker({
         aria-label={`Interview language: ${getDisplayLanguageName(normalized)}`}
         title={`Interview language: ${getDisplayLanguageName(normalized)}`}
         onClick={() => setOpen((prev) => !prev)}
-        className="inline-flex items-center gap-1 sm:gap-1.5 rounded-full border border-[#D4C5B3] bg-white px-2 sm:px-3 py-1.5 text-xs sm:text-sm font-medium text-[#1C1917] tracking-normal leading-relaxed hover:bg-[#F3ECE3] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap"
+        className="flex min-h-10 w-full items-center gap-2.5 rounded-lg px-3 text-left text-sm font-medium text-side-soft transition-colors hover:bg-side-raised hover:text-side-ink cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
       >
-        <Globe
-          className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#57534E] shrink-0"
-          aria-hidden="true"
-        />
-        <span className="sm:hidden">
-          {activeOption.id === "en-IN" ? "EN" : activeOption.native}
+        <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span className="shrink-0">Call language</span>
+        <span className="min-w-0 flex-1 truncate text-right text-side-ink">
+          {activeOption.id === "hinglish" ? "Hinglish" : activeOption.native}
         </span>
-        <span className="hidden sm:inline">
-          {getDisplayLanguageNative(normalized)}
-        </span>
-        {normalized !== "hinglish" && normalized !== "en-IN" && (
-          <span className="hidden sm:inline text-xs font-normal text-[#78716C]">
-            · {activeOption.english}
-          </span>
-        )}
-        <ChevronDown
-          className={`w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#78716C] shrink-0 transition-transform ${
+        <ChevronUp
+          className={`h-4 w-4 shrink-0 transition-transform ${
             open ? "rotate-180" : ""
           }`}
           aria-hidden="true"
@@ -383,10 +373,10 @@ export function LanguagePicker({
           {/* Desktop 2-column popover */}
           <div
             id={popoverId}
-            className="hidden sm:block absolute right-0 mt-2 w-[364px] rounded-2xl border border-[#E7DDD1] bg-white p-3 shadow-[var(--shadow-popover)] z-50"
+            className="on-light hidden sm:block absolute bottom-full left-0 mb-1 w-[364px] text-ink rounded-2xl border border-line bg-white p-3 shadow-[var(--shadow-popover)] z-50"
           >
             <div className="mb-2 flex items-center justify-between px-1">
-              <span className="text-xs font-medium text-[#57534E] tracking-normal leading-relaxed">
+              <span className="text-xs font-medium text-ink-secondary tracking-normal leading-relaxed">
                 Voice screen language · 10 Indian languages + English
               </span>
             </div>
@@ -394,7 +384,7 @@ export function LanguagePicker({
           </div>
 
           {/* Mobile bottom sheet */}
-          <div className="sm:hidden fixed inset-0 z-50 flex items-end bg-[#1C1917]/35">
+          <div className="on-light sm:hidden fixed inset-0 z-50 flex items-end bg-ink/35 text-ink">
             <button
               type="button"
               aria-label="Close language picker"
@@ -406,14 +396,14 @@ export function LanguagePicker({
               role="dialog"
               aria-modal="true"
               aria-label="Choose voice screen language"
-              className="relative z-10 w-full max-h-[82vh] overflow-y-auto rounded-t-2xl border-t border-[#E7DDD1] bg-white p-4 pb-6 shadow-[var(--shadow-popover)]"
+              className="relative z-10 w-full max-h-[82vh] overflow-y-auto rounded-t-2xl border-t border-line bg-white p-4 pb-6 shadow-[var(--shadow-popover)]"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div>
-                  <h2 className="font-display text-base font-semibold text-[#1C1917]">
+                  <h2 className="font-display text-base font-semibold text-ink">
                     Voice screen language
                   </h2>
-                  <p className="text-xs text-[#57534E]">
+                  <p className="text-xs text-ink-secondary">
                     10 Indian languages + English
                   </p>
                 </div>
@@ -421,7 +411,7 @@ export function LanguagePicker({
                   type="button"
                   aria-label="Close"
                   onClick={() => setOpen(false)}
-                  className="rounded-lg border border-[#E7DDD1] p-2 text-[#57534E] hover:bg-[#F3ECE3] hover:text-[#1C1917] cursor-pointer"
+                  className="rounded-lg border border-line p-2 text-ink-secondary hover:bg-subtle hover:text-ink cursor-pointer"
                 >
                   <X className="w-4 h-4" aria-hidden="true" />
                 </button>

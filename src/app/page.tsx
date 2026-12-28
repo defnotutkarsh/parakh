@@ -31,6 +31,7 @@ import {
 } from "@/lib/client/api";
 import { useVoiceSession } from "@/hooks/useVoiceSession";
 import {
+  computeCampaignKpis,
   createEmptyCampaign,
   createSampleCampaign,
   dedupeCampaignCandidates,
@@ -54,12 +55,12 @@ import {
 import { computeResumeCacheKey } from "@/lib/client/hash";
 import { FrontDoor } from "@/components/FrontDoor";
 import { CandidateCallRoom } from "@/components/CandidateCallRoom";
-import { WorkspaceHeader } from "@/components/WorkspaceHeader";
+import { JobBar } from "@/components/JobBar";
 import {
-  ApplicantRail,
+  WorkspaceSidebar,
   type RosterUploadError,
   type UploadProgressState,
-} from "@/components/ApplicantRail";
+} from "@/components/WorkspaceSidebar";
 import {
   CandidateDetailStage,
   type DetailStageTab,
@@ -70,6 +71,7 @@ import {
   type RoleBriefCompileError,
 } from "@/components/RoleBriefDrawer";
 import { JudgeInspectorDrawer } from "@/components/JudgeInspectorDrawer";
+import { JobSetupStage } from "@/components/JobSetupStage";
 
 type AppSurface = "home" | "recruiter" | "candidate";
 
@@ -302,6 +304,11 @@ export default function ParakhAppPage() {
 
   const validation = useMemo(
     () => validateCampaignRoster(activeCampaign.candidates),
+    [activeCampaign.candidates],
+  );
+
+  const workspaceKpis = useMemo(
+    () => computeCampaignKpis(activeCampaign.candidates),
     [activeCampaign.candidates],
   );
 
@@ -538,7 +545,10 @@ export default function ParakhAppPage() {
     setUploadError(null);
     setLastUploadNotice(null);
     setDetailTab("overview");
-    setMobileDetailOpen(false);
+    // Phones: a job with no description yet goes straight to its setup page
+    setMobileDetailOpen(
+      !store.campaigns.find((c) => c.id === campaignId)?.compiledJd,
+    );
     updateCampaignStore((prev) => ({
       ...prev,
       activeCampaignId: campaignId,
@@ -548,7 +558,7 @@ export default function ParakhAppPage() {
   const handleCreateCampaign = () => {
     const nextIndex = store.campaigns.length + 1;
     const created = createEmptyCampaign(
-      `Custom Role #${nextIndex}`,
+      `New job #${nextIndex}`,
       activeCampaign.language,
     );
     resetTransientCandidateState();
@@ -556,12 +566,13 @@ export default function ParakhAppPage() {
     setUploadError(null);
     setLastUploadNotice(null);
     setDetailTab("overview");
-    setMobileDetailOpen(false);
+    setMobileDetailOpen(true);
     updateCampaignStore((prev) => ({
       activeCampaignId: created.id,
       campaigns: [created, ...prev.campaigns],
     }));
-    setRoleBriefOpen(true);
+    // No drawer: a job without a description shows the full-page setup screen
+    setRoleBriefOpen(false);
   };
 
   const handleRestoreSampleCampaign = () => {
@@ -623,7 +634,7 @@ export default function ParakhAppPage() {
     resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
-    setLastUploadNotice("Loaded CloudBreeze sample role & 3 applicants");
+    setLastUploadNotice("Loaded CloudBreeze sample job & 3 applicants");
     setDetailTab("overview");
     mutateActiveCampaign((camp) => ({
       ...camp,
@@ -636,7 +647,7 @@ export default function ParakhAppPage() {
     }));
   };
 
-  // --- Role Brief / JD Handlers ---
+  // --- Job Description / Checklist Handlers ---
 
   const handleCompileJd = async () => {
     const trimmed = activeCampaign.jdText.trim();
@@ -666,7 +677,7 @@ export default function ParakhAppPage() {
         });
       } else {
         setCompileError({
-          message: "Failed to save role checklist. Check your connection and retry.",
+          message: "Couldn't create the screening checklist. Check your connection and retry.",
         });
       }
     } finally {
@@ -790,7 +801,7 @@ export default function ParakhAppPage() {
     if (parsedCount > 0) {
       const cacheSuffix = cacheHits > 0 ? ` (${cacheHits} cached)` : "";
       setLastUploadNotice(
-        `Parsed ${parsedCount}/${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
+        `Added ${parsedCount} of ${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
       );
       setDetailTab("overview");
     }
@@ -946,52 +957,54 @@ export default function ParakhAppPage() {
     : null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-canvas text-ink">
-      <WorkspaceHeader
-        campaigns={store.campaigns}
-        activeCampaign={activeCampaign}
-        byokActive={byokActive}
-        isCallActive={isCallActive}
-        inspectorOpen={inspectorOpen}
-        onReturnHome={handleReturnHome}
-        onSelectCampaign={handleSelectCampaign}
-        onCreateCampaign={handleCreateCampaign}
-        onRestoreSampleCampaign={handleRestoreSampleCampaign}
-        onDeleteCampaign={handleDeleteCampaign}
-        onOpenRoleBrief={() => setRoleBriefOpen(true)}
-        onLanguageChange={handleLanguageChange}
-        onOpenInspector={() => setInspectorOpen(true)}
-      />
+    <div className="min-h-dvh bg-canvas text-ink lg:grid lg:grid-cols-[296px_minmax(0,1fr)]">
+      <div className={mobileDetailOpen ? "hidden lg:block" : ""}>
+        <WorkspaceSidebar
+          campaigns={store.campaigns}
+          activeCampaign={activeCampaign}
+          selectedCandidateId={selectedCandidate?.id ?? null}
+          uploadProgress={uploadProgress}
+          uploadError={uploadError}
+          lastUploadNotice={lastUploadNotice}
+          validation={validation}
+          byokActive={byokActive}
+          isCallActive={isCallActive}
+          onReturnHome={handleReturnHome}
+          onCreateCampaign={handleCreateCampaign}
+          onSelectCampaign={handleSelectCampaign}
+          onDeleteCampaign={handleDeleteCampaign}
+          onRestoreSampleCampaign={handleRestoreSampleCampaign}
+          onSelectCandidate={handleSelectCandidate}
+          onRemoveCandidate={handleRemoveCandidate}
+          onUploadFiles={handleUploadFiles}
+          onAddResumes={handleTriggerUploadFromStage}
+          onOpenJobDescription={() => setRoleBriefOpen(true)}
+          onDedupe={handleDedupeCandidates}
+          onLoadSampleApplicants={handleLoadSampleIntoActive}
+          onLanguageChange={handleLanguageChange}
+          onOpenInspector={() => setInspectorOpen(true)}
+          onShowJob={() => setMobileDetailOpen(true)}
+        />
+      </div>
 
-      <main className="grid grid-cols-1 lg:grid-cols-[310px_minmax(0,1fr)] flex-1 min-h-[calc(100vh-56px)]">
-        <div
-          className={`${
-            mobileDetailOpen ? "hidden lg:flex" : "flex"
-          } flex-col min-w-0 lg:sticky lg:top-14 lg:h-[calc(100vh-56px)] lg:overflow-y-auto`}
-        >
-          <ApplicantRail
-            candidates={activeCampaign.candidates}
-            selectedId={selectedCandidate?.id ?? null}
-            hasCompiledJd={Boolean(activeCampaign.compiledJd)}
-            uploadProgress={uploadProgress}
-            uploadError={uploadError}
-            lastUploadNotice={lastUploadNotice}
-            validation={validation}
-            onSelect={handleSelectCandidate}
-            onUploadFiles={handleUploadFiles}
-            onRemoveCandidate={handleRemoveCandidate}
-            onOpenRoleBrief={() => setRoleBriefOpen(true)}
-            onOpenInspector={() => setInspectorOpen(true)}
-            onDedupe={handleDedupeCandidates}
-            onLoadSampleApplicants={handleLoadSampleIntoActive}
-          />
-        </div>
+      <main
+        className={`${
+          mobileDetailOpen ? "flex" : "hidden lg:flex"
+        } min-h-dvh min-w-0 flex-col`}
+      >
+        <JobBar
+          jobName={activeCampaign.name}
+          hasJobDescription={Boolean(activeCampaign.compiledJd)}
+          applicantCount={activeCampaign.candidates.length}
+          screenedCount={workspaceKpis.screened}
+          shortlistedCount={workspaceKpis.shortlisted}
+          uploadProgress={uploadProgress}
+          onBackToMenu={() => setMobileDetailOpen(false)}
+          onOpenJobDescription={() => setRoleBriefOpen(true)}
+          onAddResumes={handleTriggerUploadFromStage}
+        />
 
-        <div
-          className={`${
-            mobileDetailOpen ? "block" : "hidden lg:block"
-          } min-w-0`}
-        >
+        {activeCampaign.compiledJd ? (
           <CandidateDetailStage
             candidate={selectedCandidate}
             compiledJd={activeCampaign.compiledJd}
@@ -1014,12 +1027,26 @@ export default function ParakhAppPage() {
             hasNextUnscreened={Boolean(nextUnscreenedCandidate)}
             onNextUnscreened={handleNextUnscreened}
             totalCandidates={activeCampaign.candidates.length}
-            onBackToList={() => setMobileDetailOpen(false)}
             onTriggerUpload={handleTriggerUploadFromStage}
             onLoadSampleApplicants={handleLoadSampleIntoActive}
             onOpenRoleBrief={() => setRoleBriefOpen(true)}
           />
-        </div>
+        ) : (
+          <JobSetupStage
+            jobName={activeCampaign.name}
+            jdText={activeCampaign.jdText}
+            isCompiling={isCompiling}
+            compileError={compileError}
+            onJdTextChange={(jdText) =>
+              mutateActiveCampaign((camp) => ({ ...camp, jdText }))
+            }
+            onCreateChecklist={() => {
+              void handleCompileJd();
+            }}
+            onUseSample={handleLoadSampleIntoActive}
+            onOpenInspector={() => setInspectorOpen(true)}
+          />
+        )}
       </main>
 
       <input

@@ -2,7 +2,6 @@
 
 import {
   type FormEvent,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
@@ -10,30 +9,22 @@ import {
 } from "react";
 import {
   AlertCircle,
-  AlertTriangle,
-  ArrowLeft,
   ArrowRight,
   Briefcase,
   CheckCircle2,
   ChevronDown,
   ChevronRight,
   Clock,
-  Compass,
   Eye,
-  HelpCircle,
   Loader2,
   MapPin,
   Mic,
   Phone,
   PhoneOff,
-  Play,
   RotateCcw,
   Send,
-  Sparkles,
-  Square,
   Users,
   VolumeX,
-  XCircle,
 } from "lucide-react";
 import type { UseVoiceSessionReturn } from "@/hooks/useVoiceSession";
 import type {
@@ -41,12 +32,13 @@ import type {
   CandidateStatus,
   CompiledJD,
   LanguageMode,
-  PolicyFlag,
   PrismScorecard,
   SarvamLanguageCode,
   TranscriptTurn,
 } from "@/lib/types";
-import { AshaSpeakingBars, VoiceOrb } from "@/components/VoiceOrb";
+import { ApplicantOverview, RequirementList } from "@/components/ApplicantOverview";
+import { AshaIntroPanel } from "@/components/AshaIntroPanel";
+import { CallVoiceStage } from "@/components/CallVoiceStage";
 import { getDisplayLanguageName } from "@/components/LanguagePicker";
 import {
   TranslateControl,
@@ -79,13 +71,10 @@ export interface CandidateDetailStageProps {
   hasNextUnscreened?: boolean;
   onNextUnscreened?: () => void;
   totalCandidates?: number;
-  onBackToList?: () => void;
   onTriggerUpload?: () => void;
   onLoadSampleApplicants?: () => void;
   onOpenRoleBrief?: () => void;
 }
-
-const SAMPLE_AUDIO_SRC = "/audio/asha-sample.mp3";
 
 const CLOUDBREEZE_STAGE1_CHIPS = [
   "Yes, Bengaluru & Mon–Sat works for me",
@@ -116,11 +105,11 @@ const STATUS_PILL_STYLE: Record<
   { label: string; className: string }
 > = {
   "Needs Probe": {
-    label: "Ask on Call",
+    label: "Ask on call",
     className: "bg-warm-soft text-warm-text border-warm-border",
   },
   Pending: {
-    label: "Ready",
+    label: "Ready to call",
     className: "bg-subtle text-ink-secondary border-line",
   },
   Shortlisted: {
@@ -128,7 +117,7 @@ const STATUS_PILL_STYLE: Record<
     className: "bg-success-soft text-success-text border-success-border",
   },
   Hold: {
-    label: "Follow-up",
+    label: "Follow up",
     className: "bg-warm-soft text-warm-text border-warm-border",
   },
   Reject: {
@@ -137,34 +126,9 @@ const STATUS_PILL_STYLE: Record<
   },
   Screened: {
     label: "Screened",
-    className: "bg-brand-soft text-brand-text border-brand-border",
+    className: "bg-subtle text-ink border-line-strong",
   },
 };
-
-const AVATAR_TONES = [
-  "bg-brand-soft text-brand-text border-brand-border",
-  "bg-warm-soft text-warm-text border-warm-border",
-  "bg-success-soft text-success-text border-success-border",
-  "bg-subtle text-ink-secondary border-line",
-] as const;
-
-function getInitials(name: string): string {
-  const parts = name
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
-}
-
-function getAvatarTone(name: string): string {
-  let sum = 0;
-  for (let i = 0; i < name.length; i += 1) {
-    sum += name.charCodeAt(i);
-  }
-  return AVATAR_TONES[sum % AVATAR_TONES.length];
-}
 
 function formatExperienceMonths(
   months: number | null | undefined,
@@ -212,71 +176,28 @@ function getScoreBarClass(value: number): string {
   return "bg-danger";
 }
 
-function getVerdictMeta(verdict: PrismScorecard["verdict"]): {
+function getVerdictMeta(scorecard: PrismScorecard): {
   label: string;
-  badgeClass: string;
+  bandClass: string;
 } {
-  switch (verdict) {
+  if (scorecard.shortCallGuardTriggered) {
+    return { label: "Too short to judge", bandClass: "bg-warm-soft text-ink" };
+  }
+  switch (scorecard.verdict) {
     case "SHORTLIST":
-      return {
-        label: "Shortlist",
-        badgeClass: "bg-success-soft text-success-text border-success-border",
-      };
+      return { label: "Shortlist", bandClass: "bg-success-soft text-success-text" };
     case "HOLD":
-      return {
-        label: "Hold for Review",
-        badgeClass: "bg-warm-soft text-warm-text border-warm-border",
-      };
+      return { label: "Hold for review", bandClass: "bg-warm-soft text-ink" };
     case "REJECT":
     default:
-      return {
-        label: "Not a Fit",
-        badgeClass: "bg-danger-soft text-danger-text border-danger-border",
-      };
+      return { label: "Not a fit", bandClass: "bg-subtle text-ink" };
   }
 }
 
-function FlagBadge({
-  flag,
-  confirmedOnCall = false,
-}: {
-  flag: PolicyFlag;
-  confirmedOnCall?: boolean;
-}) {
-  if (confirmedOnCall) {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-1 text-xs font-semibold text-success-text shrink-0 whitespace-nowrap">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        <span>Confirmed on Call</span>
-      </span>
-    );
-  }
-
-  if (flag.status === "true") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-success-border bg-success-soft px-2.5 py-1 text-xs font-medium text-success-text shrink-0 whitespace-nowrap">
-        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        <span>Meets</span>
-      </span>
-    );
-  }
-
-  if (flag.status === "unknown") {
-    return (
-      <span className="inline-flex items-center gap-1 rounded-full border border-warm-border bg-warm-soft px-2.5 py-1 text-xs font-medium text-warm-text shrink-0 whitespace-nowrap">
-        <HelpCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-        <span>Ask on Call</span>
-      </span>
-    );
-  }
-
-  // Paper gap = neutral, not red: the candidate is still in the running and gets asked live
-  return (
-    <span className="inline-flex items-center gap-1 rounded-full border border-line-strong bg-subtle px-2.5 py-1 text-xs font-medium text-ink-secondary shrink-0 whitespace-nowrap">
-      <Compass className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-      <span>Gap to explore</span>
-    </span>
-  );
+/** +919876543210 -> +91 98765 43210 */
+function formatPhone(phone: string): string {
+  const match = /^\+91(\d{5})(\d{5})$/.exec(phone.trim());
+  return match ? `+91 ${match[1]} ${match[2]}` : phone;
 }
 
 interface TranslationCacheEntry {
@@ -305,15 +226,12 @@ export function CandidateDetailStage({
   hasNextUnscreened = false,
   onNextUnscreened,
   totalCandidates = 0,
-  onBackToList,
   onTriggerUpload,
   onLoadSampleApplicants,
   onOpenRoleBrief,
 }: CandidateDetailStageProps) {
-  const [agendaOpen, setAgendaOpen] = useState(false);
   const [typingOpen, setTypingOpen] = useState(false);
   const [textDraft, setTextDraft] = useState("");
-  const [isPlayingSample, setIsPlayingSample] = useState(false);
   const [elapsedState, setElapsedState] = useState<{
     candidateId: string;
     seconds: number;
@@ -323,32 +241,11 @@ export function CandidateDetailStage({
   const [summaryTranslation, setSummaryTranslation] =
     useState<TranslationCacheEntry | null>(null);
 
-  const sampleAudioRef = useRef<HTMLAudioElement | null>(null);
+  const transcriptBoxRef = useRef<HTMLDivElement | null>(null);
 
   const isCallActive =
     session.callStatus !== "idle" && session.callStatus !== "complete";
   const candidateId = candidate?.id ?? "";
-
-  const stopSampleAudio = useCallback(() => {
-    const audio = sampleAudioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.currentTime = 0;
-    }
-    setIsPlayingSample(false);
-  }, []);
-
-  // Cleanup sample audio on unmount
-  useEffect(() => {
-    return () => {
-      const audio = sampleAudioRef.current;
-      if (audio) {
-        audio.pause();
-        audio.src = "";
-        sampleAudioRef.current = null;
-      }
-    };
-  }, []);
 
   // Component-local elapsed call timer (active during call, reset on new call)
   useEffect(() => {
@@ -368,29 +265,8 @@ export function CandidateDetailStage({
       ? 0
       : elapsedState.seconds;
 
-  const handleToggleSampleAudio = () => {
-    if (isPlayingSample) {
-      stopSampleAudio();
-      return;
-    }
-    if (typeof window === "undefined") return;
-    if (!sampleAudioRef.current) {
-      const audio = new Audio(SAMPLE_AUDIO_SRC);
-      audio.onended = () => setIsPlayingSample(false);
-      audio.onerror = () => setIsPlayingSample(false);
-      sampleAudioRef.current = audio;
-    }
-    const audio = sampleAudioRef.current;
-    audio.currentTime = 0;
-    setIsPlayingSample(true);
-    void audio.play().catch(() => {
-      setIsPlayingSample(false);
-    });
-  };
-
   const handleStartCall = () => {
     if (!compiledJd || !candidate) return;
-    stopSampleAudio();
     onBeforeStartCall?.();
     setElapsedState({ candidateId: candidate.id, seconds: 0 });
     onTabChange("call");
@@ -399,7 +275,6 @@ export function CandidateDetailStage({
 
   const handleRescreen = () => {
     if (!compiledJd || !candidate) return;
-    stopSampleAudio();
     onBeforeStartCall?.();
     setElapsedState({ candidateId: candidate.id, seconds: 0 });
     session.resetSession();
@@ -412,6 +287,13 @@ export function CandidateDetailStage({
     if (savedTranscript && savedTranscript.length > 0) return savedTranscript;
     return [];
   }, [session.transcript, savedTranscript]);
+
+  // Keep the newest line in view without moving the page.
+  useEffect(() => {
+    const box = transcriptBoxRef.current;
+    if (!box || !isCallActive) return;
+    box.scrollTo({ top: box.scrollHeight, behavior: "smooth" });
+  }, [displayTranscript.length, isCallActive]);
 
   const firstName = useMemo(() => {
     const raw = candidate?.name.trim() ?? "";
@@ -450,31 +332,14 @@ export function CandidateDetailStage({
     [language],
   );
 
-  // Mobile back bar helper
-  const mobileBackBar = onBackToList ? (
-    <div className="lg:hidden">
-      <button
-        type="button"
-        onClick={onBackToList}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-line bg-white px-3 py-1.5 text-xs font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
-      >
-        <ArrowLeft className="w-3.5 h-3.5 text-ink-secondary" aria-hidden="true" />
-        <span className="tabular-nums">
-          All Applicants ({totalCandidates})
-        </span>
-      </button>
-    </div>
-  ) : null;
-
   // Empty State (no candidate selected)
   if (!candidate) {
     return (
       <div className="bg-canvas p-4 sm:p-6 lg:p-8 flex-1 min-w-0">
         <div className="max-w-3xl mx-auto space-y-5">
-          {mobileBackBar}
           <div className="bg-white rounded-xl border border-line p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-4">
-            <div className="w-12 h-12 rounded-full bg-brand-soft border border-brand-border mx-auto flex items-center justify-center">
-              <Users className="w-5 h-5 text-brand" aria-hidden="true" />
+            <div className="w-12 h-12 rounded-full bg-subtle border border-line-strong mx-auto flex items-center justify-center">
+              <Users className="w-5 h-5 text-ink-secondary" aria-hidden="true" />
             </div>
             <div className="space-y-1.5">
               <h2 className="font-display text-lg font-bold tracking-[-0.02em] text-ink">
@@ -492,25 +357,25 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onTriggerUpload}
-                  className="rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="rounded-lg bg-action hover:bg-action-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
-                  Upload Resumes
+                  Add resumes
                 </button>
               ) : onLoadSampleApplicants ? (
                 <button
                   type="button"
                   onClick={onLoadSampleApplicants}
-                  className="rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="rounded-lg bg-action hover:bg-action-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
-                  Load Sample Applicants
+                  Try sample applicants
                 </button>
               ) : onOpenRoleBrief ? (
                 <button
                   type="button"
                   onClick={onOpenRoleBrief}
-                  className="rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="rounded-lg bg-action hover:bg-action-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
-                  Set Up Role Brief
+                  Add job description
                 </button>
               ) : null}
 
@@ -520,7 +385,7 @@ export function CandidateDetailStage({
                   onClick={onLoadSampleApplicants}
                   className="rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
                 >
-                  Load Sample Applicants
+                  Try sample applicants
                 </button>
               )}
             </div>
@@ -538,8 +403,8 @@ export function CandidateDetailStage({
   const metadataItems = [
     { key: "role", icon: Briefcase, value: candidate.facts?.currentOrLastRole || candidate.fileName },
     { key: "location", icon: MapPin, value: candidate.facts?.location },
-    { key: "experience", icon: Clock, value: experienceLabel },
-    { key: "phone", icon: Phone, value: candidate.phone },
+    { key: "experience", icon: Clock, value: experienceLabel ? `${experienceLabel} experience` : null },
+    { key: "phone", icon: Phone, value: formatPhone(candidate.phone ?? "") },
   ].filter(
     (item): item is { key: string; icon: typeof Briefcase; value: string } =>
       Boolean(item.value && item.value.trim()),
@@ -553,7 +418,7 @@ export function CandidateDetailStage({
         candidate.status === "Hold"),
   );
 
-  // Strictly enforce ONE filled #C25934 CTA per viewport
+  // Strictly enforce ONE filled CTA per viewport
   type HeaderPrimaryAction =
     | { kind: "start" }
     | { kind: "rescreen" }
@@ -562,6 +427,9 @@ export function CandidateDetailStage({
 
   const headerPrimaryAction: HeaderPrimaryAction = (() => {
     if (isCallActive) return null;
+    // Overview and the idle call screen carry their own main button.
+    if (activeTab === "overview") return null;
+    if (activeTab === "call" && session.callStatus === "idle") return null;
     if (activeTab === "scorecard" && scorecardError) return null;
     if (!scorecard) {
       // On Live Call idle, the Call Card's centered Start Voice Call owns the single primary CTA
@@ -577,43 +445,27 @@ export function CandidateDetailStage({
     return null;
   })();
 
-  const unknownFlags = candidate.flags.filter((f) => f.status === "unknown");
-  const falseFlags = candidate.flags.filter((f) => f.status === "false");
-  const meetsCount = candidate.flags.filter((f) => f.status === "true").length;
-  const showFairChanceBanner = unknownFlags.length > 0 || falseFlags.length > 0;
-
   const effectiveStage = session.stage;
   const effectiveStage2Type =
     session.stage2Type ?? compiledJd?.stage2Type ?? "roleplay";
   const stage2Label =
     effectiveStage2Type === "roleplay"
-      ? "Practical Role-Play"
-      : "Practical Scenario";
+      ? "Practical role-play"
+      : "Practical scenario";
   const displayLangName = getDisplayLanguageName(language);
 
-  const orbStatusLine = (() => {
+  const callStatusLine = (() => {
     if (session.callStatus === "starting") return "Connecting with Asha…";
     if (session.callStatus === "scoring")
-      return "Wrapping up & building scorecard…";
+      return "Building the scorecard…";
     if (session.callStatus === "complete")
-      return "Call complete — review transcript or scorecard";
-    switch (session.deckState) {
-      case "BARGE":
-        return "Listening to you…";
-      case "MIC":
-        return session.isRecording
-          ? "Listening — speak naturally"
-          : session.recordingMode === "ptt"
-            ? "Tap to Speak when ready"
-            : "Listening — speak naturally";
-      case "PRISM":
-        return "Asha is thinking…";
-      case "SPEAK":
-        return "Asha is speaking";
-      case "IDLE":
-      default:
-        return "Ready to call with Asha";
-    }
+      return "Call complete";
+    if (session.deckState === "BARGE") return `Listening to ${firstName}…`;
+    if (session.callStatus === "speaking") return "Asha is speaking";
+    if (session.callStatus === "processing") return "Asha is thinking…";
+    return session.recordingMode === "ptt" && !session.isRecording
+      ? "Tap to speak when ready"
+      : `${firstName}’s turn to speak`;
   })();
 
   const canSendText =
@@ -639,75 +491,61 @@ export function CandidateDetailStage({
 
   const hasLowConfidence = Boolean(
     scorecard?.confidences &&
+      !scorecard.shortCallGuardTriggered &&
       (scorecard.confidences.roleFit < 0.65 ||
         scorecard.confidences.communication < 0.65 ||
         scorecard.confidences.appliedRound < 0.65),
   );
 
+  // The transcript column appears once there is something to show.
+  const showTranscript =
+    displayTranscript.length > 0 || session.callStatus !== "idle";
+
   const auditFlags = scorecard?.updatedFlags ?? candidate.flags;
+  const confirmedOnCallIds = new Set(
+    candidate.facts
+      ? auditFlags
+          .filter(
+            (flag) =>
+              flag.status === "true" &&
+              (candidate.facts?.criterionClaims?.[flag.criterionId]?.status ??
+                "unknown") === "unknown",
+          )
+          .map((flag) => flag.criterionId)
+      : [],
+  );
 
   return (
-    <div className="bg-canvas p-4 sm:p-6 lg:p-8 flex-1 min-w-0">
-      <div className="max-w-3xl mx-auto space-y-5">
-        {mobileBackBar}
-
-        {/* Candidate Header Card */}
-        <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)]">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-            <div className="flex items-start sm:items-center gap-3.5 min-w-0">
-              {/* 44px Initial Avatar */}
-              <div
-                aria-hidden="true"
-                className={`w-11 h-11 rounded-full border flex items-center justify-center text-sm font-bold shrink-0 ${getAvatarTone(
-                  candidate.name,
-                )}`}
-              >
-                {getInitials(candidate.name)}
-              </div>
-
-              <div className="min-w-0 space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h1 className="font-display text-xl font-bold tracking-[-0.02em] text-ink leading-snug break-words">
-                    {candidate.name}
-                  </h1>
-                  <span
-                    className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium leading-snug ${statusPill.className}`}
-                  >
-                    {statusPill.label}
-                  </span>
-                </div>
-
-                {metadataItems.length > 0 && (
-                  <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-ink-secondary tabular-nums">
-                    {metadataItems.map(({ key, icon: Icon, value }) => (
-                      <li
-                        key={key}
-                        className="inline-flex items-center gap-1.5 min-w-0 max-w-full"
-                      >
-                        <Icon
-                          className="w-3.5 h-3.5 text-ink-muted shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span className="break-words min-w-0">{value}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+    <div className="bg-canvas px-4 py-5 sm:px-8 lg:px-10 lg:py-9 flex-1 min-w-0">
+      <div className="max-w-6xl mx-auto space-y-6">
+        {/* Applicant header */}
+        <header className="flex flex-col gap-3">
+          <div className="contents md:flex md:items-start md:justify-between md:gap-4">
+            <div className="min-w-0 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                <h1 className="font-display text-3xl font-bold leading-tight tracking-[-0.03em] text-ink break-words sm:text-[40px]">
+                  {candidate.name}
+                </h1>
+                <span
+                  className={`inline-flex items-center rounded-full border px-3 py-1 text-sm font-semibold ${statusPill.className}`}
+                >
+                  {statusPill.label}
+                </span>
               </div>
             </div>
 
             {/* Header CTAs */}
-            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0 order-last md:order-none md:pt-1">
               <button
                 type="button"
                 onClick={onOpenCandidatePreview}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white px-3.5 py-2 text-sm font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
+                className="inline-flex items-center min-h-11 gap-2 rounded-lg border border-line-strong bg-white px-5 text-sm font-medium text-ink hover:bg-subtle transition-colors cursor-pointer"
               >
                 <Eye
                   className="w-4 h-4 text-ink-secondary shrink-0"
                   aria-hidden="true"
                 />
-                <span>Candidate Preview</span>
+                <span>See applicant’s view</span>
               </button>
 
               {headerPrimaryAction?.kind === "start" && (
@@ -715,13 +553,13 @@ export function CandidateDetailStage({
                   type="button"
                   disabled={!compiledJd}
                   title={
-                    !compiledJd ? "Set up a role brief first" : undefined
+                    !compiledJd ? "Add a job description first" : undefined
                   }
                   onClick={handleStartCall}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center min-h-11 gap-2 rounded-lg bg-action hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed px-5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Start Voice Screen</span>
+                  <span>Start voice screen</span>
                 </button>
               )}
 
@@ -730,10 +568,10 @@ export function CandidateDetailStage({
                   type="button"
                   disabled={!compiledJd}
                   onClick={handleRescreen}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center min-h-11 gap-2 rounded-lg bg-action hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed px-5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-                  <span>Re-screen Candidate</span>
+                  <span>Call again</span>
                 </button>
               )}
 
@@ -741,27 +579,43 @@ export function CandidateDetailStage({
                 <button
                   type="button"
                   onClick={onNextUnscreened}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                  className="inline-flex items-center min-h-11 gap-2 rounded-lg bg-action hover:bg-action-hover px-5 text-sm font-semibold text-white transition-colors cursor-pointer"
                 >
-                  <span>Next Applicant</span>
+                  <span>Next applicant</span>
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
               )}
             </div>
           </div>
-        </section>
+              {metadataItems.length > 0 && (
+                <ul className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-base text-ink-secondary tabular-nums">
+                  {metadataItems.map(({ key, icon: Icon, value }) => (
+                    <li
+                      key={key}
+                      className="inline-flex min-w-0 max-w-full items-center gap-2"
+                    >
+                      <Icon
+                        className="h-4 w-4 shrink-0 text-ink-muted"
+                        aria-hidden="true"
+                      />
+                      <span className="min-w-0 break-words">{value}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+        </header>
 
         {/* Controlled 3-Tab Segmented Bar */}
         <nav
           aria-label="Applicant screening stages"
-          className="border-b border-line flex items-center gap-1 sm:gap-2 overflow-x-auto"
+          className="border-b border-line flex items-center gap-6 sm:gap-8 overflow-x-auto"
           role="tablist"
         >
           {(
             [
-              { id: "overview", label: "1. Overview" },
-              { id: "call", label: "2. Live Call" },
-              { id: "scorecard", label: "3. Scorecard" },
+              { id: "overview", label: "Overview" },
+              { id: "call", label: "Live call" },
+              { id: "scorecard", label: "Scorecard" },
             ] as const
           ).map((tab) => {
             const isActive = activeTab === tab.id;
@@ -772,9 +626,9 @@ export function CandidateDetailStage({
                 role="tab"
                 aria-selected={isActive}
                 onClick={() => onTabChange(tab.id)}
-                className={`inline-flex items-center gap-2 px-2.5 sm:px-3.5 py-2.5 text-sm border-b-2 transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-2 px-0.5 pb-3 pt-1 text-base border-b-[3px] transition-colors whitespace-nowrap cursor-pointer ${
                   isActive
-                    ? "border-brand text-brand-text font-semibold"
+                    ? "border-ink text-ink font-semibold"
                     : "border-transparent text-ink-secondary hover:text-ink font-medium"
                 }`}
               >
@@ -788,7 +642,7 @@ export function CandidateDetailStage({
                 {tab.id === "scorecard" && scorecard && (
                   <span
                     aria-hidden="true"
-                    className="w-2 h-2 rounded-full bg-brand"
+                    className="w-2 h-2 rounded-full bg-action"
                   />
                 )}
               </button>
@@ -798,233 +652,93 @@ export function CandidateDetailStage({
 
         {/* TAB 1: OVERVIEW */}
         {activeTab === "overview" && (
-          <div className="space-y-5" role="tabpanel" aria-label="Overview">
-            {/* Fair-Chance Context Banner */}
-            {showFairChanceBanner && (
-              <div className="rounded-xl border border-warm-border bg-warm-soft p-4 flex items-start gap-3">
-                <Sparkles
-                  className="w-4 h-4 text-warm shrink-0 mt-0.5"
-                  aria-hidden="true"
-                />
-                <p className="text-sm text-warm-text leading-relaxed">
-                  {falseFlags.length > 0
-                    ? `A keyword ATS would auto-reject on a paper gap. Parakh keeps ${firstName} in the running and verifies potential live in a 3-minute voice call.`
-                    : `${unknownFlags.length} ${
-                        unknownFlags.length === 1
-                          ? "requirement wasn't"
-                          : "requirements weren't"
-                      } listed on the resume. Instead of filtering ${firstName} out, Asha will ask directly on the call.`}
-                </p>
-              </div>
-            )}
+          <ApplicantOverview
+            key={candidate.id}
+            candidate={candidate}
+            compiledJd={compiledJd}
+            firstName={firstName}
+            languageName={displayLangName}
+            stage2Label={stage2Label}
+            isCallActive={isCallActive}
+            onNextUnscreened={hasNextUnscreened ? onNextUnscreened : undefined}
+            onStartCall={handleStartCall}
+            onRescreen={handleRescreen}
+            onOpenCall={() => onTabChange("call")}
+            onOpenScorecard={() => onTabChange("scorecard")}
+          />
+        )}
 
-            {/* Single-Source Resume Criteria Checklist */}
-            <section className="bg-white rounded-xl border border-line shadow-[var(--shadow-card)] overflow-hidden">
-              <div className="px-5 py-3.5 border-b border-line flex items-center justify-between gap-2">
-                <h2 className="font-display text-sm font-bold text-ink">
-                  Resume Criteria Checklist
-                </h2>
-                {candidate.flags.length > 0 && (
-                  <span className="text-xs text-ink-muted tabular-nums">
-                    {meetsCount} of {candidate.flags.length} on resume
-                  </span>
-                )}
-              </div>
-
-              {candidate.flags.length === 0 ? (
-                <div className="px-5 py-6 text-sm text-ink-muted">
-                  No criteria evaluated yet. Set up your role brief to map
-                  resume evidence.
+        {/* TAB 2: LIVE CALL */}
+        {activeTab === "call" && (
+          <div
+            className={`grid items-start gap-6 ${
+              showTranscript || session.callStatus === "idle"
+                ? "xl:grid-cols-[1.2fr_1fr]"
+                : ""
+            }`}
+            role="tabpanel"
+            aria-label="Live call"
+          >
+            {/* Call stage and controls */}
+            <section className="min-w-0 space-y-5">
+              {session.callStatus !== "idle" && (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-1 text-sm">
+                  <p className="font-semibold text-ink">
+                    {compiledJd && !compiledJd.stage2Enabled
+                      ? "Quick questions"
+                      : effectiveStage === 2
+                        ? `Part 2 of 2: ${stage2Label}`
+                        : "Part 1 of 2: Quick questions"}
+                  </p>
+                  <p className="flex items-center gap-4 text-ink-secondary tabular-nums">
+                    <span>{displayLangName}</span>
+                    <span>
+                      Turn {session.turnCount} of {session.maxTurns}
+                    </span>
+                    <span>{formatClock(displayElapsedSec)}</span>
+                  </p>
                 </div>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {candidate.flags.map((flag) => (
-                    <li
-                      key={`${candidate.id}-${flag.criterionId}`}
-                      className="px-5 py-3.5 flex flex-col items-start sm:flex-row sm:items-start sm:justify-between gap-2.5"
-                    >
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-medium text-ink leading-snug">
-                            {flag.label}
-                          </span>
-                          {flag.required === false && (
-                            <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-muted">
-                              Optional
-                            </span>
-                          )}
-                        </div>
-                        <p className="text-xs text-ink-secondary leading-relaxed">
-                          {flag.evidence}
-                        </p>
-                      </div>
-                      <FlagBadge flag={flag} />
-                    </li>
-                  ))}
-                </ul>
               )}
-            </section>
 
-            {/* Collapsible Planned Call Agenda Accordion */}
-            <section className="bg-white rounded-xl border border-line overflow-hidden">
-              <button
-                type="button"
-                aria-expanded={agendaOpen}
-                onClick={() => setAgendaOpen((open) => !open)}
-                className="w-full px-5 py-3.5 flex items-center justify-between gap-3 text-left hover:bg-canvas/60 transition-colors cursor-pointer"
-              >
-                <div className="min-w-0">
-                  <div className="font-display text-sm font-bold text-ink">
-                    Planned Call Agenda
-                  </div>
-                  <div className="text-xs text-ink-muted mt-0.5 tabular-nums">
+              {session.callStatus === "idle" ? (
+                <div className="space-y-2 px-1">
+                  <h2 className="font-display text-2xl font-bold leading-tight tracking-[-0.02em] text-ink text-balance sm:text-[32px]">
+                    {scorecard
+                      ? `Call ${firstName} again with Asha`
+                      : `Ready to call ${firstName} with Asha`}
+                  </h2>
+                  <p className="max-w-prose text-base leading-relaxed text-ink-secondary">
+                    About 3 minutes in {displayLangName}, with{" "}
                     {candidate.probeQuestions.length}{" "}
                     {candidate.probeQuestions.length === 1
                       ? "follow-up question"
                       : "follow-up questions"}
                     {compiledJd?.stage2Enabled
-                      ? ` · Includes ${stage2Label}`
+                      ? ` and a ${stage2Label.toLowerCase()}`
                       : ""}
-                  </div>
+                    . You&rsquo;ll see the transcript as they talk.
+                  </p>
                 </div>
-                {agendaOpen ? (
-                  <ChevronDown
-                    className="w-4 h-4 text-ink-muted shrink-0"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <ChevronRight
-                    className="w-4 h-4 text-ink-muted shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
-              </button>
-
-              {agendaOpen && (
-                <div className="px-5 pb-4 pt-3 border-t border-line space-y-3.5">
-                  {candidate.probeQuestions.length > 0 ? (
-                    <ol className="space-y-2 list-decimal list-inside text-sm text-ink tracking-normal leading-relaxed">
-                      {candidate.probeQuestions.map((question, idx) => (
-                        <li key={`${idx}-${question}`}>{question}</li>
-                      ))}
-                    </ol>
-                  ) : (
-                    <p className="text-xs text-ink-muted">
-                      Asha will verify core role readiness and communication
-                      fluency on the call.
-                    </p>
-                  )}
-
-                  {compiledJd?.stage2Enabled && compiledJd.stage2Brief && (
-                    <div className="rounded-lg border border-line bg-canvas p-3.5 space-y-1">
-                      <div className="text-xs font-semibold text-brand-text">
-                        Part 2 · {stage2Label}
-                      </div>
-                      <p className="text-xs text-ink-secondary tracking-normal leading-relaxed">
-                        {compiledJd.stage2Brief}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-            </section>
-          </div>
-        )}
-
-        {/* TAB 2: LIVE CALL */}
-        {activeTab === "call" && (
-          <div className="space-y-5" role="tabpanel" aria-label="Live Call">
-            {/* White Call Card */}
-            <section className="bg-white rounded-xl border border-line p-5 sm:p-6 shadow-[var(--shadow-card)] space-y-5">
-              {/* Top Row: Asha Badge + 2-Step Progress Pill + Turn & Elapsed Timer */}
-              <div className="flex flex-wrap items-center justify-between gap-2.5">
-                <div className="inline-flex items-center gap-2 min-w-0">
-                  <span
-                    aria-hidden="true"
-                    className="w-7 h-7 rounded-full bg-brand-soft border border-brand-border flex items-center justify-center text-xs font-bold text-brand-text shrink-0"
-                  >
-                    A
-                  </span>
-                  <span className="text-sm font-semibold text-ink tracking-normal leading-relaxed">
-                    Asha · {displayLangName}
-                  </span>
-                  <AshaSpeakingBars active={session.deckState === "SPEAK"} />
-                </div>
-
-                {session.callStatus !== "idle" && (
-                <div className="flex flex-wrap items-center gap-2">
-                  <span
-                    className={`inline-flex items-center rounded-full border px-3 py-1 text-xs font-medium ${
-                      effectiveStage === 2
-                        ? "border-brand-border bg-brand-soft text-brand-text font-semibold"
-                        : "border-line bg-canvas text-ink-secondary"
-                    }`}
-                  >
-                    {compiledJd && !compiledJd.stage2Enabled
-                      ? "Quick Questions"
-                      : effectiveStage === 2
-                        ? `Part 2 of 2 · ${stage2Label}`
-                        : "Part 1 of 2 · Quick Questions"}
-                  </span>
-
-                  <span className="inline-flex items-center gap-1.5 text-xs text-ink-muted tabular-nums">
-                    <span>
-                      Turn {session.turnCount} / {session.maxTurns}
-                    </span>
-                    <span aria-hidden="true" className="text-line-strong">
-                      ·
-                    </span>
-                    <span>{formatClock(displayElapsedSec)}</span>
-                  </span>
-                </div>
-                )}
-              </div>
-
-              {/* Pre-call: compact briefing instead of an idle orb. Orb appears once the call starts. */}
-              {session.callStatus === "idle" ? (
-                <div className="rounded-xl border border-line bg-canvas/60 p-4 sm:p-5 flex items-start sm:items-center gap-4">
-                  <div
-                    aria-hidden="true"
-                    className="w-12 h-12 rounded-full bg-brand-soft border border-brand-border flex items-center justify-center shrink-0"
-                  >
-                    <Mic className="w-5 h-5 text-brand" />
-                  </div>
-                  <div className="min-w-0 space-y-1">
-                    <p className="text-sm font-semibold text-ink">
-                      Ready to screen {firstName} with Asha
-                    </p>
-                    <p className="text-xs text-ink-secondary leading-relaxed tabular-nums">
-                      ~3 min · {displayLangName} ·{" "}
-                      {candidate.probeQuestions.length}{" "}
-                      {candidate.probeQuestions.length === 1
-                        ? "follow-up question"
-                        : "follow-up questions"}
-                      {compiledJd?.stage2Enabled ? ` · ${stage2Label}` : ""}.
-                      The transcript appears below once the call starts.
-                    </p>
-                  </div>
+              ) : session.callStatus === "complete" ? (
+                <div className="flex items-center gap-4 rounded-xl border border-success-border bg-success-soft px-6 py-6 text-success-text sm:px-8">
+                  <CheckCircle2 className="h-8 w-8 shrink-0" aria-hidden="true" />
+                  <p className="font-display text-2xl font-bold tracking-[-0.02em]">
+                    {callStatusLine}
+                  </p>
                 </div>
               ) : (
-              <div className="py-2 flex flex-col items-center gap-3">
-                <VoiceOrb
+                <CallVoiceStage
                   deckState={session.deckState}
                   callStatus={session.callStatus}
                   meterAnalyserRef={session.meterAnalyserRef}
                   meterSourceKind={session.meterSourceKind}
-                  size="md"
+                  statusLine={callStatusLine}
+                  hint={
+                    session.isRecording
+                      ? `Recording ${formatClock(session.recordingSeconds)}`
+                      : null
+                  }
                 />
-
-                <div className="text-center space-y-1">
-                  <p className="text-sm font-medium text-ink">
-                    {orbStatusLine}
-                  </p>
-                  {session.isRecording && (
-                    <p className="text-xs font-medium text-success tabular-nums">
-                      Recording · {formatClock(session.recordingSeconds)}
-                    </p>
-                  )}
-                </div>
-              </div>
               )}
 
               {/* Inline Mic Notice */}
@@ -1057,7 +771,7 @@ export function CandidateDetailStage({
                       <button
                         type="button"
                         onClick={onOpenInspector}
-                        className="rounded-lg border border-brand-border bg-white px-2.5 py-1 text-xs font-semibold text-brand-text hover:bg-brand-soft transition-colors cursor-pointer"
+                        className="rounded-lg border border-line-strong bg-white px-2.5 py-1 text-xs font-semibold text-ink hover:bg-subtle transition-colors cursor-pointer"
                       >
                         Add API Key
                       </button>
@@ -1085,92 +799,67 @@ export function CandidateDetailStage({
                       type="button"
                       disabled={!compiledJd}
                       title={
-                        !compiledJd ? "Set up a role brief first" : undefined
+                        !compiledJd ? "Add a job description first" : undefined
                       }
-                      onClick={handleStartCall}
-                      className={`inline-flex items-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
+                      onClick={scorecard ? handleRescreen : handleStartCall}
+                      className={`inline-flex min-h-13 items-center gap-2.5 rounded-lg px-6 text-base font-semibold transition-colors disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer ${
                         headerPrimaryAction
                           ? "border border-line-strong bg-white text-ink hover:bg-subtle"
-                          : "bg-brand hover:bg-brand-hover text-white"
+                          : "bg-action hover:bg-action-hover text-white"
                       }`}
                     >
                       <Phone className="w-4 h-4 shrink-0" aria-hidden="true" />
                       <span>
-                        {session.callStatus === "complete"
-                          ? "Start New Screen"
-                          : "Start Voice Screen"}
+                        {scorecard || session.callStatus === "complete"
+                          ? "Call again"
+                          : "Start voice screen"}
                       </span>
                     </button>
 
-                    {session.callStatus === "idle" && (
-                      <button
-                        type="button"
-                        onClick={handleToggleSampleAudio}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-white px-4 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink hover:bg-subtle transition-colors cursor-pointer"
-                      >
-                        {isPlayingSample ? (
-                          <>
-                            <Square
-                              className="w-3.5 h-3.5 fill-current text-brand"
-                              aria-hidden="true"
-                            />
-                            <span>Stop sample</span>
-                          </>
-                        ) : (
-                          <>
-                            <Play
-                              className="w-3.5 h-3.5 fill-current text-brand"
-                              aria-hidden="true"
-                            />
-                            <span>Hear Asha (8s Hinglish sample)</span>
-                          </>
-                        )}
-                      </button>
-                    )}
                   </>
                 ) : (
                   <>
-                    {/* Mode Toggle: Hands-Free | Tap to Speak */}
+                    {/* Mode Toggle: Hands-free | Tap to Speak */}
                     <div
                       role="group"
                       aria-label="Voice input mode"
-                      className="inline-flex items-center rounded-full border border-line bg-canvas p-0.5 text-xs"
+                      className="inline-flex items-center rounded-full border border-line bg-white p-1 text-sm"
                     >
                       <button
                         type="button"
                         aria-pressed={session.recordingMode === "vad"}
                         onClick={() => session.setRecordingMode("vad")}
-                        className={`rounded-full px-3 py-1.5 font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg px-3.5 py-2 font-medium transition-colors cursor-pointer ${
                           session.recordingMode === "vad"
-                            ? "bg-white text-ink shadow-xs"
+                            ? "bg-subtle text-ink"
                             : "text-ink-secondary hover:text-ink"
                         }`}
                       >
-                        Hands-Free
+                        Hands-free
                       </button>
                       <button
                         type="button"
                         aria-pressed={session.recordingMode === "ptt"}
                         onClick={() => session.setRecordingMode("ptt")}
-                        className={`rounded-full px-3 py-1.5 font-medium transition-colors cursor-pointer ${
+                        className={`rounded-lg px-3.5 py-2 font-medium transition-colors cursor-pointer ${
                           session.recordingMode === "ptt"
-                            ? "bg-white text-ink shadow-xs"
+                            ? "bg-subtle text-ink"
                             : "text-ink-secondary hover:text-ink"
                         }`}
                       >
-                        Tap to Speak
+                        Tap to speak
                       </button>
                     </div>
 
-                    {/* Active Recording -> Done Speaking / Send */}
+                    {/* Active Recording -> Done speaking */}
                     {session.isRecording && (
                       <button
                         type="button"
                         onClick={session.stopRecording}
-                        className="inline-flex items-center gap-1.5 rounded-full bg-success hover:bg-success-text px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-success hover:bg-success-text px-5 py-3 text-base font-semibold text-white transition-colors cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
-                        <span>Done Speaking / Send</span>
+                        <span>Done speaking</span>
                       </button>
                     )}
 
@@ -1179,7 +868,7 @@ export function CandidateDetailStage({
                       <button
                         type="button"
                         onClick={session.bargeInStop}
-                        className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-white hover:bg-subtle px-4 py-2 text-sm font-medium text-ink transition-colors cursor-pointer"
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle px-5 py-3 text-base font-medium text-ink transition-colors cursor-pointer"
                       >
                         <VolumeX
                           className="w-4 h-4 text-ink-secondary shrink-0"
@@ -1198,10 +887,10 @@ export function CandidateDetailStage({
                           onClick={() => {
                             void session.startRecording();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full bg-brand hover:bg-brand-hover px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-action hover:bg-action-hover px-5 py-3 text-base font-semibold text-white transition-colors cursor-pointer"
                         >
                           <Mic className="w-4 h-4 shrink-0" aria-hidden="true" />
-                          <span>Tap to Speak</span>
+                          <span>Tap to speak</span>
                         </button>
                       ) : (
                         <button
@@ -1209,13 +898,13 @@ export function CandidateDetailStage({
                           onClick={() => {
                             void session.startRecording();
                           }}
-                          className="inline-flex items-center gap-1.5 rounded-full border border-line-strong bg-white hover:bg-subtle px-4 py-2 text-sm font-medium text-ink transition-colors cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle px-5 py-3 text-base font-medium text-ink transition-colors cursor-pointer"
                         >
                           <Mic
                             className="w-4 h-4 text-ink-secondary shrink-0"
                             aria-hidden="true"
                           />
-                          <span>Speak Now</span>
+                          <span>Speak now</span>
                         </button>
                       ))}
 
@@ -1229,13 +918,13 @@ export function CandidateDetailStage({
                       onClick={() => {
                         void session.endAndScore();
                       }}
-                      className="inline-flex items-center gap-1.5 rounded-full bg-danger hover:bg-danger-hover disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-sm font-semibold text-white transition-colors cursor-pointer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-danger hover:bg-danger-hover disabled:opacity-50 disabled:cursor-not-allowed px-5 py-3 text-base font-semibold text-white transition-colors cursor-pointer"
                     >
                       <PhoneOff
                         className="w-4 h-4 shrink-0"
                         aria-hidden="true"
                       />
-                      <span>End &amp; Score</span>
+                      <span>End and score</span>
                     </button>
                   </>
                 )}
@@ -1247,7 +936,7 @@ export function CandidateDetailStage({
                   type="button"
                   aria-expanded={typingOpen}
                   onClick={() => setTypingOpen((v) => !v)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-ink-muted hover:text-ink transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 min-h-9 text-sm font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer"
                 >
                   {typingOpen ? (
                     <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
@@ -1273,7 +962,7 @@ export function CandidateDetailStage({
                             ? "Type a reply to Asha…"
                             : "Start the voice call first to type replies"
                         }
-                        className="flex-1 min-w-0 rounded-lg border border-line-strong bg-canvas/60 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted tracking-normal leading-relaxed focus:outline-none focus:border-brand focus:bg-white disabled:opacity-60"
+                        className="flex-1 min-w-0 rounded-lg border border-line-strong bg-canvas/60 px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted tracking-normal leading-relaxed focus:outline-none focus:border-ink focus:bg-white disabled:opacity-60"
                       />
                       <button
                         type="submit"
@@ -1287,8 +976,8 @@ export function CandidateDetailStage({
 
                     {/* Recruiter-only role-aware quick-reply test chips */}
                     <div className="space-y-1.5">
-                      <p className="text-xs font-medium text-ink-muted">
-                        Quick test replies (Recruiter mode only)
+                      <p className="text-sm text-ink-secondary">
+                        Quick replies for testing. Applicants never see these.
                       </p>
                       <div className="flex flex-wrap gap-1.5">
                         {quickReplyChips.map((chip) => (
@@ -1300,7 +989,7 @@ export function CandidateDetailStage({
                               if (!canSendText) return;
                               void session.sendTextReply(chip);
                             }}
-                            className="rounded-full border border-line bg-canvas hover:bg-subtle hover:border-line-strong disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1.5 text-xs text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
+                            className="rounded-lg border border-line bg-canvas hover:bg-subtle hover:border-line-strong disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-sm text-ink-secondary hover:text-ink transition-colors cursor-pointer text-left"
                           >
                             {chip}
                           </button>
@@ -1313,12 +1002,15 @@ export function CandidateDetailStage({
             </section>
 
             {/* Live & Saved Transcript Card (hidden pre-call when empty) */}
-            {(displayTranscript.length > 0 || session.callStatus !== "idle") && (
-            <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)] space-y-4">
+            {!showTranscript && (
+              <AshaIntroPanel language={language} className="min-w-0" />
+            )}
+            {showTranscript && (
+            <section className="min-w-0 rounded-xl border border-line bg-white p-5 sm:p-6 space-y-4">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line pb-3">
                 <div className="flex items-baseline gap-2">
-                  <h2 className="font-display text-sm font-bold text-ink">
-                    Conversation Transcript
+                  <h2 className="font-display text-lg font-bold tracking-[-0.01em] text-ink">
+                    Transcript
                   </h2>
                   {displayTranscript.length > 0 && (
                     <span className="text-xs text-ink-muted tabular-nums">
@@ -1350,7 +1042,7 @@ export function CandidateDetailStage({
                     }}
                     onClear={() => setTranscriptTranslation(null)}
                     onOpenByok={onOpenInspector}
-                    label="Translate Transcript"
+                    label="Translate transcript"
                   />
                 )}
               </div>
@@ -1372,7 +1064,13 @@ export function CandidateDetailStage({
                   )}
                 </div>
               ) : (
-                <div className="space-y-3">
+                <div
+                  ref={transcriptBoxRef}
+                  tabIndex={0}
+                  role="log"
+                  aria-label="Transcript"
+                  className="max-h-[560px] space-y-3 overflow-y-auto pr-1"
+                >
                   {displayTranscript.map((turn, idx) => {
                     const isAsha = turn.role === "interviewer";
                     const showStage2Divider =
@@ -1389,8 +1087,8 @@ export function CandidateDetailStage({
                               aria-hidden="true"
                               className="h-px flex-1 bg-line"
                             />
-                            <span className="text-xs font-medium text-brand-text px-2">
-                              Part 2 · {stage2Label}
+                            <span className="text-xs font-medium text-ink-secondary px-2">
+                              Part 2: {stage2Label}
                             </span>
                             <span
                               aria-hidden="true"
@@ -1408,16 +1106,16 @@ export function CandidateDetailStage({
                             className={`text-xs mb-1 px-1 ${
                               isAsha
                                 ? "font-semibold text-brand-text"
-                                : "font-medium text-ink-muted"
+                                : "font-semibold text-success-text"
                             }`}
                           >
                             {isAsha ? "Asha" : candidate.name}
                           </span>
                           <div
-                            className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-sm text-ink tracking-normal leading-relaxed ${
+                            className={`max-w-[90%] rounded-2xl px-4 py-3 text-base text-ink tracking-normal leading-relaxed ${
                               isAsha
-                                ? "rounded-tl-sm bg-brand-soft border border-brand-border/70"
-                                : "rounded-tr-sm bg-subtle border border-line"
+                                ? "rounded-tl-sm bg-subtle"
+                                : "rounded-tr-sm bg-success-soft"
                             }`}
                           >
                             {turn.text}
@@ -1437,15 +1135,15 @@ export function CandidateDetailStage({
         {activeTab === "scorecard" && (
           <div className="space-y-5" role="tabpanel" aria-label="Scorecard">
             {isScoring ? (
-              <section className="bg-white rounded-xl border border-line p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-3">
+              <section className="bg-white rounded-xl border border-line p-8 sm:p-14 text-center space-y-3">
                 <Loader2
-                  className="w-7 h-7 text-brand animate-spin mx-auto"
+                  className="w-7 h-7 text-ink-secondary animate-spin mx-auto"
                   aria-hidden="true"
                 />
-                <h2 className="font-display text-base font-bold text-ink">
-                  Building calibrated scorecard from the conversation…
+                <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
+                  Building the scorecard…
                 </h2>
-                <p className="text-xs text-ink-muted max-w-sm mx-auto leading-relaxed">
+                <p className="text-base text-ink-secondary max-w-md mx-auto leading-relaxed">
                   Checking role requirements against what {firstName} shared and
                   pulling verbatim quotes.
                 </p>
@@ -1461,7 +1159,7 @@ export function CandidateDetailStage({
                     aria-hidden="true"
                   />
                   <div className="space-y-1">
-                    <h2 className="font-display text-base font-bold text-ink">
+                    <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
                       Couldn&apos;t generate scorecard
                     </h2>
                     <p className="text-sm text-danger-text leading-relaxed">
@@ -1474,16 +1172,16 @@ export function CandidateDetailStage({
                   <button
                     type="button"
                     onClick={onRetryScoring}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-brand hover:bg-brand-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
+                    className="inline-flex items-center min-h-11 gap-2 rounded-lg bg-action hover:bg-action-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>Retry Scoring</span>
+                    <span>Try scoring again</span>
                   </button>
                   {scorecardError.canUseByok && (
                     <button
                       type="button"
                       onClick={onOpenInspector}
-                      className="rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
+                      className="min-h-11 rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
                     >
                       Add API Key
                     </button>
@@ -1491,96 +1189,50 @@ export function CandidateDetailStage({
                 </div>
               </section>
             ) : !scorecard ? (
-              <section className="bg-white rounded-xl border border-line p-8 sm:p-10 shadow-[var(--shadow-card)] text-center space-y-4">
+              <section className="bg-white rounded-xl border border-line p-8 sm:p-14 text-center space-y-4">
                 <div className="space-y-1.5">
-                  <h2 className="font-display text-base font-bold text-ink">
+                  <h2 className="font-display text-2xl font-bold tracking-[-0.02em] text-ink">
                     No scorecard yet
                   </h2>
-                  <p className="text-sm text-ink-secondary max-w-md mx-auto leading-relaxed">
-                    Run a 3-minute voice call to generate an evidence-backed
-                    hiring scorecard.
+                  <p className="text-base text-ink-secondary max-w-md mx-auto leading-relaxed">
+                    Call {firstName} with Asha and the scores, quotes and
+                    recommendation will appear here.
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => onTabChange("call")}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
+                  className="inline-flex items-center min-h-11 gap-2 rounded-lg border border-line-strong bg-white hover:bg-subtle px-4 py-2.5 text-sm font-medium text-ink transition-colors cursor-pointer"
                 >
-                  <span>Go to Live Call</span>
+                  <span>Go to the call</span>
                   <ArrowRight className="w-4 h-4 shrink-0" aria-hidden="true" />
                 </button>
               </section>
             ) : (
               <>
-                {/* Short-Call Guard Alert */}
-                {scorecard.shortCallGuardTriggered && (
-                  <div
-                    role="alert"
-                    className="rounded-xl border border-warm-border bg-warm-soft p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3"
-                  >
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <AlertTriangle
-                        className="w-4 h-4 text-warm shrink-0 mt-0.5"
-                        aria-hidden="true"
-                      />
-                      <div className="space-y-0.5">
-                        <div className="text-sm font-semibold text-warm-text">
-                          Short call — fewer than 2 answers captured
-                        </div>
-                        <p className="text-xs text-warm-text/90 leading-relaxed">
-                          Not enough conversation was captured for a reliable
-                          shortlist. Run a fresh screen with {firstName}.
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={!compiledJd}
-                      onClick={handleRescreen}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-warm bg-white hover:bg-warm-tint disabled:opacity-50 px-3.5 py-2 text-xs font-semibold text-warm-text transition-colors shrink-0 cursor-pointer"
-                    >
-                      <RotateCcw
-                        className="w-3.5 h-3.5 shrink-0"
-                        aria-hidden="true"
-                      />
-                      <span>Re-screen Candidate</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* Verdict Hero Card */}
+                <div className="grid items-start gap-6 xl:grid-cols-[1.25fr_1fr]">
+                {/* Verdict */}
                 {(() => {
-                  const verdictMeta = getVerdictMeta(scorecard.verdict);
+                  const verdictMeta = getVerdictMeta(scorecard);
                   return (
-                    <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)] space-y-4">
+                    <section className="min-w-0 overflow-hidden rounded-xl border border-line bg-white">
+                      <div className={`px-6 py-6 sm:px-8 ${verdictMeta.bandClass}`}>
+                        <h2 className="font-display text-3xl font-bold leading-tight tracking-[-0.03em] sm:text-[40px]">
+                          {verdictMeta.label}
+                        </h2>
+                        {scorecard.shortCallGuardTriggered && (
+                          <p className="mt-2 max-w-prose text-base leading-relaxed">
+                            Asha heard fewer than two answers. Call {firstName}{" "}
+                            again before deciding.
+                          </p>
+                        )}
+                      </div>
+                      <div className="space-y-4 px-6 py-5 sm:px-8 sm:py-6">
                       <div className="flex flex-wrap items-start justify-between gap-3">
                         <div className="flex flex-wrap items-center gap-2.5">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-semibold ${verdictMeta.badgeClass}`}
-                          >
-                            {scorecard.verdict === "SHORTLIST" ? (
-                              <CheckCircle2
-                                className="w-4 h-4 shrink-0"
-                                aria-hidden="true"
-                              />
-                            ) : scorecard.verdict === "HOLD" ? (
-                              <Clock
-                                className="w-4 h-4 shrink-0"
-                                aria-hidden="true"
-                              />
-                            ) : (
-                              <XCircle
-                                className="w-4 h-4 shrink-0"
-                                aria-hidden="true"
-                              />
-                            )}
-                            <span>{verdictMeta.label}</span>
-                          </span>
-
                           {hasLowConfidence && (
-                            <span className="inline-flex items-center rounded-full border border-warm-border bg-warm-soft px-3 py-1 text-xs font-medium text-warm-text">
-                              Moderate confidence — review candidate quotes
-                              below
+                            <span className="inline-flex items-center rounded-full border border-warm-border bg-warm-soft px-3 py-1 text-sm font-medium text-warm-text">
+                              Moderate confidence. Read the quotes before deciding.
                             </span>
                           )}
                         </div>
@@ -1609,13 +1261,13 @@ export function CandidateDetailStage({
                             }}
                             onClear={() => setSummaryTranslation(null)}
                             onOpenByok={onOpenInspector}
-                            label="Translate Summary"
+                            label="Translate summary"
                           />
                         )}
                       </div>
 
                       <div className="space-y-1.5">
-                        <p className="text-sm text-ink tracking-normal leading-relaxed">
+                        <p className="text-base text-ink tracking-normal leading-relaxed">
                           {activeSummaryTranslation
                             ? activeSummaryTranslation.text
                             : summarySourceText ||
@@ -1627,17 +1279,21 @@ export function CandidateDetailStage({
                           </p>
                         )}
                       </div>
+                      </div>
                     </section>
                   );
                 })()}
 
-                {/* 4 Score Progress Bars */}
-                <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)]">
-                  <div className="grid sm:grid-cols-2 gap-4">
+                {/* Scores */}
+                <section
+                  aria-label="Scores"
+                  className="min-w-0 xl:pt-3"
+                >
+                  <div className="divide-y divide-line">
                     {(
                       [
                         {
-                          label: "Role Fit",
+                          label: "Role fit",
                           value: clampScore(scorecard.scores.roleFit),
                         },
                         {
@@ -1645,105 +1301,92 @@ export function CandidateDetailStage({
                           value: clampScore(scorecard.scores.communication),
                         },
                         {
-                          label: "Applied Round",
+                          label: "Practical round",
                           value: clampScore(scorecard.scores.appliedRound),
                         },
                         {
-                          label: "Requirements Match",
+                          label: "Requirements met",
                           value: clampScore(scorecard.scores.policyMatch),
                         },
-                      ] as const
-                    ).map((metric) => (
-                      <div key={metric.label} className="space-y-1.5">
+                      ]
+                    ).map((metric) => {
+                      // The call decides these; resume checks still count.
+                      const notScored =
+                        scorecard.shortCallGuardTriggered &&
+                        metric.label !== "Requirements met";
+                      return (
+                      <div key={metric.label} className="space-y-2.5 px-1 py-4 first:pt-0">
                         <div className="flex items-baseline justify-between gap-2">
-                          <span className="text-xs font-medium text-ink-secondary">
+                          <span className="text-base font-medium text-ink">
                             {metric.label}
                           </span>
-                          <span className="text-sm font-semibold text-ink tabular-nums">
-                            {metric.value}/100
+                          <span className="font-display text-2xl font-bold tracking-[-0.02em] text-ink tabular-nums">
+                            {notScored ? (
+                              <span className="text-base font-medium tracking-normal text-ink-secondary">
+                                Not scored yet
+                              </span>
+                            ) : (
+                              <>
+                                {metric.value}
+                                <span className="text-sm font-medium tracking-normal text-ink-muted">
+                                  {" "}
+                                  / 100
+                                </span>
+                              </>
+                            )}
                           </span>
                         </div>
-                        <div className="h-2 rounded-full bg-subtle overflow-hidden">
+                        <div className="h-2.5 rounded-full bg-subtle overflow-hidden">
                           <div
                             className={`h-full rounded-full ${getScoreBarClass(metric.value)} transition-all duration-500`}
-                            style={{ width: `${metric.value}%` }}
+                            style={{ width: notScored ? 0 : `${metric.value}%` }}
                           />
                         </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </section>
 
-                {/* Updated Requirements Status */}
-                {auditFlags.length > 0 && (
-                  <section className="bg-white rounded-xl border border-line shadow-[var(--shadow-card)] overflow-hidden">
-                    <div className="px-5 py-3.5 border-b border-line">
-                      <h2 className="font-display text-sm font-bold text-ink">
-                        Updated Requirements Status
-                      </h2>
-                    </div>
-                    <ul className="divide-y divide-line">
-                      {auditFlags.map((flag) => {
-                        const paperStatus = candidate.facts
-                          ? (candidate.facts.criterionClaims?.[flag.criterionId]
-                              ?.status ?? "unknown")
-                          : undefined;
-                        const verifiedLive =
-                          paperStatus === "unknown" && flag.status === "true";
+                </div>
 
-                        return (
-                          <li
-                            key={`${candidate.id}-audit-${flag.criterionId}`}
-                            className="px-5 py-3.5 flex flex-col items-start sm:flex-row sm:items-start sm:justify-between gap-2.5"
-                          >
-                            <div className="min-w-0 flex-1 space-y-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span className="text-sm font-medium text-ink leading-snug">
-                                  {flag.label}
-                                </span>
-                                {flag.required === false && (
-                                  <span className="rounded-full bg-subtle px-2 py-0.5 text-xs font-medium text-ink-muted">
-                                    Optional
-                                  </span>
-                                )}
-                              </div>
-                              <p className="text-xs text-ink-secondary leading-relaxed">
-                                {flag.evidence}
-                              </p>
-                            </div>
-                            <FlagBadge
-                              flag={flag}
-                              confirmedOnCall={verifiedLive}
-                            />
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </section>
-                )}
-
+                <div className="grid items-start gap-8 pt-2 xl:grid-cols-[1.25fr_1fr]">
                 {/* Verbatim Candidate Quotes */}
-                <section className="bg-white rounded-xl border border-line p-5 shadow-[var(--shadow-card)] space-y-3">
-                  <h2 className="font-display text-sm font-bold text-ink">
-                    Verbatim Quotes
+                <section className="min-w-0 space-y-4">
+                  <h2 className="px-1 font-display text-xl font-bold tracking-[-0.02em] text-ink">
+                    In {firstName}&rsquo;s own words
                   </h2>
                   {scorecard.quotes.length > 0 ? (
                     <div className="space-y-3">
                       {scorecard.quotes.map((quote, idx) => (
                         <blockquote
                           key={`${idx}-${quote}`}
-                          className="border-l-2 border-brand pl-3.5 py-0.5 text-sm text-ink italic tracking-normal leading-relaxed"
+                          className="rounded-xl border border-line bg-white px-5 py-4 text-base font-medium text-ink tracking-normal leading-relaxed"
                         >
                           &ldquo;{quote}&rdquo;
                         </blockquote>
                       ))}
                     </div>
                   ) : (
-                    <p className="text-xs text-ink-muted">
-                      No verbatim quotes were captured from this call.
+                    <p className="px-1 text-base text-ink-secondary">
+                      No quotes were captured from this call.
                     </p>
                   )}
                 </section>
+
+                {auditFlags.length > 0 && (
+                  <section className="min-w-0">
+                    <h2 className="px-1 font-display text-xl font-bold tracking-[-0.02em] text-ink">
+                      Requirements after the call
+                    </h2>
+                    <RequirementList
+                      flags={auditFlags}
+                      confirmedIds={confirmedOnCallIds}
+                      className="mt-2"
+                    />
+                  </section>
+                )}
+                </div>
 
                 {/* Scorecard Footer */}
                 <footer className="flex flex-wrap items-center justify-between gap-3 pt-1">
@@ -1751,14 +1394,14 @@ export function CandidateDetailStage({
                     <button
                       type="button"
                       onClick={() => onTabChange("call")}
-                      className="rounded-lg border border-line-strong bg-white hover:bg-subtle px-3.5 py-2 text-xs font-medium text-ink transition-colors cursor-pointer"
+                      className="min-h-11 rounded-lg border border-line-strong bg-white hover:bg-subtle px-5 text-sm font-medium text-ink transition-colors cursor-pointer"
                     >
-                      View Transcript
+                      View transcript
                     </button>
                     <button
                       type="button"
                       onClick={onOpenInspector}
-                      className="text-xs font-medium text-ink-muted hover:text-ink underline underline-offset-4 transition-colors cursor-pointer"
+                      className="text-sm font-medium text-ink-secondary hover:text-ink underline underline-offset-4 transition-colors cursor-pointer"
                     >
                       View AI confidence breakdown
                     </button>
@@ -1768,9 +1411,9 @@ export function CandidateDetailStage({
                     <button
                       type="button"
                       onClick={onNextUnscreened}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle px-3.5 py-2 text-xs font-semibold text-ink transition-colors cursor-pointer"
+                      className="inline-flex items-center min-h-11 gap-2 rounded-lg border border-line-strong bg-white hover:bg-subtle px-5 text-sm font-semibold text-ink transition-colors cursor-pointer"
                     >
-                      <span>Next Unscreened Applicant</span>
+                      <span>Next applicant to screen</span>
                       <ArrowRight
                         className="w-3.5 h-3.5 shrink-0"
                         aria-hidden="true"
