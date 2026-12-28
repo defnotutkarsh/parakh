@@ -925,3 +925,76 @@ export function reconcileCandidateCriteria(params: {
 
   return { flags: keptFlags, probeQuestions: keptProbes };
 }
+
+export const MAX_SAARAS_KEYTERMS = 50;
+export const MAX_SAARAS_KEYTERM_CHARS = 64;
+
+const COMMON_INDIAN_HIRING_KEYTERMS = [
+  "CTC",
+  "LPA",
+  "notice period",
+  "shift",
+  "on-site",
+] as const;
+
+export interface TurnKeytermInput {
+  compiledJd?: {
+    keyterms?: string[] | null;
+    roleTitle?: string | null;
+  } | null;
+  candidate?: {
+    name?: string | null;
+    facts?: {
+      skills?: string[] | null;
+      location?: string | null;
+      currentOrLastRole?: string | null;
+      probeTopic?: string | null;
+    } | null;
+  } | null;
+}
+
+/**
+ * Merges JD keyterms, role title, candidate profile tokens, and common Indian hiring
+ * vocabulary into a case-insensitively deduped list clamped to Saaras v4 limits
+ * (`<= 50` terms, `<= 64` chars each).
+ */
+export function buildTurnKeyterms(state: TurnKeytermInput): string[] {
+  const candidates: Array<string | null | undefined> = [];
+
+  if (Array.isArray(state.compiledJd?.keyterms)) {
+    candidates.push(...state.compiledJd.keyterms);
+  }
+  candidates.push(state.compiledJd?.roleTitle);
+  candidates.push(state.candidate?.name);
+
+  const facts = state.candidate?.facts;
+  if (Array.isArray(facts?.skills)) {
+    candidates.push(...facts.skills);
+  }
+  candidates.push(facts?.location);
+  candidates.push(facts?.currentOrLastRole);
+  candidates.push(facts?.probeTopic);
+  candidates.push(...COMMON_INDIAN_HIRING_KEYTERMS);
+
+  const out: string[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of candidates) {
+    if (out.length >= MAX_SAARAS_KEYTERMS) break;
+    if (typeof raw !== "string") continue;
+    const cleaned = raw
+      .normalize("NFC")
+      .replace(/[\u0000-\u001f\u007f]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_SAARAS_KEYTERM_CHARS)
+      .trim();
+    if (!cleaned) continue;
+    const key = cleaned.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(cleaned);
+  }
+
+  return out;
+}

@@ -11,6 +11,7 @@ import type {
 type PolicyModule = typeof import("../src/lib/policy");
 const {
   buildDualCampaignRows,
+  buildTurnKeyterms,
   chooseHonorific,
   computeDeterministicVerdict,
   computePolicyMatchPct,
@@ -505,5 +506,68 @@ describe("Checkpoint 3 Stranger Test guards (deleted criteria + Stage 2 off-topi
     assert.equal(isOffTopicForStage(2, 0.65), false);
     assert.equal(isOffTopicForStage(2, 0.81), false);
     assert.equal(isOffTopicForStage(2, 0.82), true);
+  });
+});
+
+describe("buildTurnKeyterms", () => {
+  it("merges JD, candidate, and Indian hiring tokens with case-insensitive dedupe", () => {
+    const terms = buildTurnKeyterms({
+      compiledJd: {
+        roleTitle: "Inside Sales Associate",
+        keyterms: ["outbound", "CRM", "  Zoho CRM  ", "crm", "Shift"],
+      },
+      candidate: {
+        name: "Aarav Sharma",
+        facts: {
+          skills: ["CRM", "Lead Generation", "  "],
+          location: "Bengaluru",
+          currentOrLastRole: "Sales Executive",
+          probeTopic: "daily SMB outbound demos",
+        },
+      },
+    });
+
+    assert.ok(terms.includes("outbound"));
+    assert.ok(terms.includes("CRM"));
+    assert.equal(terms.filter((t) => t.toLowerCase() === "crm").length, 1);
+    assert.equal(terms.filter((t) => t.toLowerCase() === "shift").length, 1);
+    assert.ok(terms.includes("Zoho CRM"));
+    assert.ok(terms.includes("Inside Sales Associate"));
+    assert.ok(terms.includes("Aarav Sharma"));
+    assert.ok(terms.includes("Lead Generation"));
+    assert.ok(terms.includes("Bengaluru"));
+    assert.ok(terms.includes("Sales Executive"));
+    assert.ok(terms.includes("daily SMB outbound demos"));
+    assert.ok(terms.includes("CTC"));
+    assert.ok(terms.includes("LPA"));
+    assert.ok(terms.includes("notice period"));
+    assert.ok(terms.includes("on-site"));
+  });
+
+  it("enforces Saaras v4 <=50 keyterms cap and <=64 char clamp", () => {
+    const longTerm = "A".repeat(90);
+    const manyTerms = Array.from({ length: 65 }, (_, i) => `keyterm_${i + 1}`);
+    const terms = buildTurnKeyterms({
+      compiledJd: {
+        roleTitle: longTerm,
+        keyterms: manyTerms,
+      },
+      candidate: {
+        name: "Priya",
+        facts: {
+          skills: [longTerm],
+        },
+      },
+    });
+
+    assert.equal(terms.length, 50);
+    assert.ok(terms.every((t) => t.length > 0 && t.length <= 64));
+
+    const clampedOnly = buildTurnKeyterms({
+      compiledJd: { roleTitle: longTerm, keyterms: [] },
+      candidate: { name: "   ", facts: { probeTopic: "  " + "B".repeat(80) + "  " } },
+    });
+    assert.equal(clampedOnly[0].length, 64);
+    assert.equal(clampedOnly[1].length, 64);
   });
 });

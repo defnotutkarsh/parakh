@@ -1,4 +1,5 @@
 import {
+  buildTurnKeyterms,
   chooseHonorific,
   countCandidateTurns,
   isOffTopicForStage,
@@ -333,7 +334,7 @@ export async function POST(request: Request) {
           audioBlob,
           fileName: audioFileName,
           language,
-          keyterms: state.compiledJd.keyterms,
+          keyterms: buildTurnKeyterms(state),
           apiKey: byokHeader,
         });
         candidateTranscript = stt.data.transcript;
@@ -353,8 +354,8 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Empty-STT short-circuit: do NOT burn turnCount, Prism, or 105B
-    if (!candidateTranscript.trim()) {
+    // 2. Empty-STT / noise-only short-circuit: do NOT burn turnCount, Prism, or 105B
+    if (!candidateTranscript.trim() || !isSpeakableText(candidateTranscript)) {
       const retryText = buildEmptyAudioRetryLine(language);
       const tts = await sarvamTts({
         text: retryText,

@@ -115,6 +115,8 @@ describe("Bulbul TTS speakable guard & !isByok LRU cache", () => {
     assert.equal(isSpeakableText(""), false);
     assert.equal(isSpeakableText("..."), false);
     assert.equal(isSpeakableText("  ?! — "), false);
+    assert.equal(isSpeakableText(".,!?;:()[]{}।"), false);
+    assert.equal(isSpeakableText("♪ ♪ ---"), false);
     assert.equal(isSpeakableText("Hello"), true);
     assert.equal(isSpeakableText("नमस्ते"), true);
     assert.equal(isSpeakableText("தமிழ்"), true);

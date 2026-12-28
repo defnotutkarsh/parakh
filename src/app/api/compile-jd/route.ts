@@ -106,7 +106,7 @@ function normalizeCompiledJd(raw: Record<string, unknown>, jdText: string): Comp
         .map((k) => sanitizeValue(k, 40))
         .filter((k) => k.length > 0),
     ),
-  ).slice(0, 12);
+  ).slice(0, 20);
 
   return {
     roleTitle,
