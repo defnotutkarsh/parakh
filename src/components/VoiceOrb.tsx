@@ -108,8 +108,17 @@ export function VoiceOrb({
         const rms = Math.sqrt(sumSq / timeDomainData.length);
         targetLevel = Math.min(1, Math.pow(Math.min(1, rms * 4.2), 0.78));
       } else if (deckState === "SPEAK") {
-        // Gentle fallback pulse if browser audio graph bypassed AnalyserNode
-        targetLevel = 0.22 + 0.14 * Math.sin(now * 0.006);
+        // Organic speech cadence pulse while HTMLAudio plays natively through hardware AEC3
+        targetLevel = Math.max(
+          0.12,
+          Math.min(
+            0.78,
+            0.34 +
+              0.16 * Math.sin(now * 0.0068) +
+              0.1 * Math.sin(now * 0.0155 + 1.1) +
+              0.06 * Math.cos(now * 0.0245),
+          ),
+        );
       } else if (deckState === "MIC" || deckState === "BARGE") {
         targetLevel = 0.14 + 0.08 * Math.sin(now * 0.005);
       } else if (isListeningStandby) {

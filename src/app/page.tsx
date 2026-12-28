@@ -39,6 +39,7 @@ import {
   getServerCampaignSnapshot,
   saveCachedResumeParse,
   subscribeCampaignStore,
+  syncCandidatesWithCompiledJd,
   updateCampaignStore,
   validateCampaignRoster,
   type CampaignRecord,
@@ -650,6 +651,11 @@ export default function ParakhAppPage() {
         ...camp,
         name: res.compiledJd.roleTitle || camp.name,
         compiledJd: res.compiledJd,
+        candidates: syncCandidatesWithCompiledJd(
+          camp.candidates,
+          camp.compiledJd,
+          res.compiledJd,
+        ),
         isSample: res.cached && camp.isSample,
       }));
     } catch (err) {
@@ -671,9 +677,15 @@ export default function ParakhAppPage() {
   const handleUpdateCompiledJd = (updater: (prev: CompiledJD) => CompiledJD) => {
     mutateActiveCampaign((camp) => {
       if (!camp.compiledJd) return camp;
+      const nextJd = updater(camp.compiledJd);
       return {
         ...camp,
-        compiledJd: updater(camp.compiledJd),
+        compiledJd: nextJd,
+        candidates: syncCandidatesWithCompiledJd(
+          camp.candidates,
+          camp.compiledJd,
+          nextJd,
+        ),
       };
     });
   };

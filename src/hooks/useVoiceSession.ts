@@ -101,7 +101,7 @@ export interface UseVoiceSessionReturn {
 const TARGET_PCM_RATE = 16000;
 const MAX_RECORD_SECONDS = 25;
 const MAX_CAPTURE_SAMPLES = TARGET_PCM_RATE * MAX_RECORD_SECONDS; // 400,000 samples @ 16 kHz
-const PRE_ROLL_SAMPLES = 4800; // 300ms @ 16 kHz
+const PRE_ROLL_SAMPLES = 8000; // 500ms @ 16 kHz
 const MIN_TAP_DURATION_MS = 400;
 const MIN_AUDIO_BLOB_BYTES = 200;
 const BARGE_FLASH_MS = 1800;
@@ -113,9 +113,9 @@ const VAD_NOISE_FLOOR_MIN = 0.004;
 const VAD_NOISE_FLOOR_MAX = 0.045;
 const VAD_POST_PLAYBACK_COOLDOWN_MS = 300;
 const VAD_LISTEN_CONSECUTIVE_TICKS = 2; // ~120ms onset
-const VAD_BARGE_CONSECUTIVE_TICKS = 2; // ~120ms sustained human barge-in
+const VAD_BARGE_CONSECUTIVE_TICKS = 4; // ~240ms sustained human barge-in
 const VAD_MIN_SPEECH_MS = 400;
-const VAD_SILENCE_HOLD_MS = 650;
+const VAD_SILENCE_HOLD_MS = 1350;
 
 const PCM_WORKLET_PROCESSOR_NAME = "parakh-pcm-tap";
 const PCM_WORKLET_CODE = `
@@ -278,11 +278,9 @@ export function useVoiceSession(
   const workletLoadedCtxRef = useRef<AudioContext | null>(null);
   const meterAnalyserRef = useRef<AnalyserNode | null>(null);
 
-  // Playback refs
+  // Playback refs (native HTMLAudio output preserves browser hardware AEC3)
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioBlobUrlRef = useRef<string | null>(null);
-  const playSourceRef = useRef<MediaElementAudioSourceNode | null>(null);
-  const playAnalyserRef = useRef<AnalyserNode | null>(null);
   const resolvePlaybackRef = useRef<
     ((outcome: "ended" | "interrupted" | "error") => void) | null
   >(null);
@@ -473,29 +471,6 @@ export function useVoiceSession(
           URL.revokeObjectURL(blobUrl);
         } catch {
           // Ignore revoke errors
-        }
-      }
-
-      const source = playSourceRef.current;
-      playSourceRef.current = null;
-      if (source) {
-        try {
-          source.disconnect();
-        } catch {
-          // Ignore disconnect errors
-        }
-      }
-
-      const analyser = playAnalyserRef.current;
-      playAnalyserRef.current = null;
-      if (analyser) {
-        try {
-          analyser.disconnect();
-        } catch {
-          // Ignore disconnect errors
-        }
-        if (meterAnalyserRef.current === analyser) {
-          meterAnalyserRef.current = null;
         }
       }
 
@@ -804,30 +779,8 @@ export function useVoiceSession(
       audio.preload = "auto";
       audioElRef.current = audio;
       audioBlobUrlRef.current = url;
-
-      const ctx = ensureAudioContext();
-      if (ctx) {
-        try {
-          if (ctx.state === "suspended") {
-            await ctx.resume().catch(() => {});
-          }
-          if (sessionGenRef.current !== gen || audioElRef.current !== audio) {
-            stopPlaybackInternal("interrupted");
-            return "interrupted";
-          }
-          const source = ctx.createMediaElementSource(audio);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 128;
-          analyser.smoothingTimeConstant = 0.75;
-          source.connect(analyser);
-          analyser.connect(ctx.destination);
-          playSourceRef.current = source;
-          playAnalyserRef.current = analyser;
-          meterAnalyserRef.current = analyser;
-        } catch {
-          // Proceed with native HTMLAudio playback even if WebAudio graph fails
-        }
-      }
+      // Keep native <audio> playback outside WebAudio so hardware AEC3 cancels speaker echo cleanly.
+      meterAnalyserRef.current = null;
 
       return new Promise<"ended" | "interrupted" | "error">((resolve) => {
         resolvePlaybackRef.current = resolve;
@@ -869,7 +822,7 @@ export function useVoiceSession(
         }
       });
     },
-    [ensureAudioContext, stopPlaybackInternal],
+    [stopPlaybackInternal],
   );
 
   const buildSessionState = useCallback((): VoiceTurnSessionState | null => {

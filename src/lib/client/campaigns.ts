@@ -554,3 +554,205 @@ export function dedupeCampaignCandidates(candidates: CandidateRecord[]): {
     replacementMap,
   };
 }
+
+const PROBE_STOPWORDS = new Set([
+  "about",
+  "after",
+  "also",
+  "and",
+  "ask",
+  "candidate",
+  "confirm",
+  "daily",
+  "directly",
+  "experience",
+  "from",
+  "have",
+  "into",
+  "more",
+  "must",
+  "need",
+  "needs",
+  "only",
+  "probe",
+  "role",
+  "that",
+  "their",
+  "them",
+  "they",
+  "this",
+  "verify",
+  "with",
+  "work",
+  "working",
+  "year",
+  "years",
+  "your",
+]);
+
+function extractCriterionTokens(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .split(/\s+/)
+    .filter((tok) => tok.length >= 4 && !PROBE_STOPWORDS.has(tok));
+}
+
+function normalizePromptText(text: string): string {
+  return text.trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+/**
+ * Keeps every candidate's checklist flags, facts.criterionClaims, scorecard updatedFlags,
+ * probeQuestions, and pre-call status strictly synced whenever Role Brief criteria are
+ * edited, added, or deleted.
+ */
+export function syncCandidatesWithCompiledJd(
+  candidates: CandidateRecord[],
+  prevJd: CompiledJD | null,
+  nextJd: CompiledJD,
+): CandidateRecord[] {
+  if (candidates.length === 0) return candidates;
+
+  const nextCriteriaById = new Map(nextJd.criteria.map((c) => [c.id, c]));
+  const survivingIds = new Set(nextCriteriaById.keys());
+  const prevCriteria = prevJd?.criteria ?? [];
+  const deletedCriteria = prevCriteria.filter((c) => !survivingIds.has(c.id));
+
+  const survivingTokenSet = new Set<string>();
+  for (const c of nextJd.criteria) {
+    for (const tok of extractCriterionTokens(`${c.id} ${c.label} ${c.probeHint}`)) {
+      survivingTokenSet.add(tok);
+    }
+  }
+
+  const deletedHintsNormalized = new Set(
+    deletedCriteria.map((c) => normalizePromptText(c.probeHint)).filter(Boolean),
+  );
+  const deletedUniqueTokens = deletedCriteria.map((c) => {
+    const raw = extractCriterionTokens(`${c.id} ${c.label} ${c.probeHint}`);
+    return new Set(raw.filter((tok) => !survivingTokenSet.has(tok)));
+  });
+
+  const isStaleProbeForDeletedCriterion = (probe: string): boolean => {
+    if (deletedCriteria.length === 0) return false;
+    const norm = normalizePromptText(probe);
+    if (!norm) return true;
+    if (deletedHintsNormalized.has(norm)) return true;
+
+    const probeTokens = extractCriterionTokens(probe);
+    if (probeTokens.length === 0) return false;
+
+    for (const uniqueSet of deletedUniqueTokens) {
+      if (uniqueSet.size === 0) continue;
+      let uniqueHits = 0;
+      for (const tok of probeTokens) {
+        if (uniqueSet.has(tok)) uniqueHits += 1;
+      }
+      if (uniqueHits >= 2) return true;
+      if (uniqueHits === 1 && uniqueSet.size <= 2) return true;
+    }
+    return false;
+  };
+
+  return candidates.map((candidate) => {
+    const existingById = new Map(
+      candidate.flags.map((flag) => [flag.criterionId, flag]),
+    );
+
+    const nextFlags = nextJd.criteria.map((criterion) => {
+      const existing = existingById.get(criterion.id);
+      if (existing) {
+        return {
+          ...existing,
+          label: criterion.label,
+          required: criterion.required,
+        };
+      }
+      return {
+        criterionId: criterion.id,
+        label: criterion.label,
+        status: "unknown" as const,
+        evidence: "Added to role brief — Asha will confirm live.",
+        required: criterion.required,
+      };
+    });
+
+    const nextFacts = candidate.facts
+      ? {
+          ...candidate.facts,
+          criterionClaims: Object.fromEntries(
+            Object.entries(candidate.facts.criterionClaims ?? {}).filter(
+              ([id]) => survivingIds.has(id),
+            ),
+          ),
+        }
+      : undefined;
+
+    const nextScorecard = candidate.scorecard
+      ? {
+          ...candidate.scorecard,
+          ...(candidate.scorecard.updatedFlags
+            ? {
+                updatedFlags: candidate.scorecard.updatedFlags
+                  .filter((f) => survivingIds.has(f.criterionId))
+                  .map((f) => {
+                    const matched = nextCriteriaById.get(f.criterionId);
+                    return matched
+                      ? { ...f, label: matched.label, required: matched.required }
+                      : f;
+                  }),
+              }
+            : {}),
+        }
+      : undefined;
+
+    const prunedProbes = candidate.probeQuestions.filter(
+      (q) => !isStaleProbeForDeletedCriterion(q),
+    );
+    const seenProbeNorms = new Set(prunedProbes.map(normalizePromptText));
+
+    // Ensure newly added or surviving unknown criteria have a concrete probe question
+    for (const flag of nextFlags) {
+      if (flag.status !== "unknown") continue;
+      const criterion = nextCriteriaById.get(flag.criterionId);
+      if (!criterion?.probeHint) continue;
+      const hintNorm = normalizePromptText(criterion.probeHint);
+      if (seenProbeNorms.has(hintNorm)) continue;
+
+      const hintTokens = extractCriterionTokens(
+        `${criterion.label} ${criterion.probeHint}`,
+      );
+      const alreadyCovered = prunedProbes.some((existingQ) => {
+        const qTokens = new Set(extractCriterionTokens(existingQ));
+        let overlap = 0;
+        for (const tok of hintTokens) {
+          if (qTokens.has(tok)) overlap += 1;
+        }
+        return overlap >= 2;
+      });
+      if (!alreadyCovered && prunedProbes.length < 4) {
+        prunedProbes.push(criterion.probeHint);
+        seenProbeNorms.add(hintNorm);
+      }
+    }
+
+    let nextStatus = candidate.status;
+    if (
+      !candidate.scorecard &&
+      (candidate.status === "Needs Probe" || candidate.status === "Pending")
+    ) {
+      const hasUnknown = nextFlags.some((f) => f.status === "unknown");
+      nextStatus = hasUnknown ? "Needs Probe" : "Pending";
+    }
+
+    return {
+      ...candidate,
+      status: nextStatus,
+      flags: nextFlags,
+      probeQuestions: prunedProbes,
+      ...(nextFacts ? { facts: nextFacts } : {}),
+      ...(nextScorecard ? { scorecard: nextScorecard } : {}),
+    };
+  });
+}
