@@ -459,6 +459,12 @@ export default function ParakhAppPage() {
     voiceSession.callStatus === "processing" ||
     voiceSession.callStatus === "scoring";
 
+  // Uploads finish later, so they need the call state at that moment.
+  const isCallActiveRef = useRef(false);
+  useEffect(() => {
+    isCallActiveRef.current = isCallActive;
+  }, [isCallActive]);
+
   const byokActive = byokKey.trim().length > 0;
   const isSampleRole = Boolean(
     activeCampaign.isSample || activeCampaign.id === SAMPLE_CAMPAIGN_ID,
@@ -780,7 +786,11 @@ export default function ParakhAppPage() {
           return {
             ...camp,
             candidates: nextCandidates,
-            selectedCandidateId: candidate.id,
+            // Never switch person mid-call: the score would go to the wrong one
+            selectedCandidateId:
+              isCallActiveRef.current && camp.selectedCandidateId
+                ? camp.selectedCandidateId
+                : candidate.id,
             isSample: false,
           };
         });
@@ -803,7 +813,7 @@ export default function ParakhAppPage() {
       setLastUploadNotice(
         `Added ${parsedCount} of ${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
       );
-      setDetailTab("overview");
+      if (!isCallActiveRef.current) setDetailTab("overview");
     }
   };
 
