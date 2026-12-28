@@ -576,7 +576,8 @@ export async function sarvamStt(params: {
     const cleanedKeyterms = Array.from(
       new Set(
         params.keyterms
-          .map((t) => String(t ?? "").replace(/\s+/g, " ").trim().slice(0, 64))
+          .flatMap((t) => String(t ?? "").split(/[,;]+/))
+          .map((t) => t.replace(/\s+/g, " ").trim().slice(0, 64).trim())
           .filter((t) => t.length > 0),
       ),
     ).slice(0, 50);

@@ -1081,18 +1081,21 @@ export function buildTurnKeyterms(state: TurnKeytermInput): string[] {
   for (const raw of candidates) {
     if (out.length >= MAX_SAARAS_KEYTERMS) break;
     if (typeof raw !== "string") continue;
-    const cleaned = raw
-      .normalize("NFC")
-      .replace(/[\u0000-\u001f\u007f]+/g, " ")
-      .replace(/\s+/g, " ")
-      .trim()
-      .slice(0, MAX_SAARAS_KEYTERM_CHARS)
-      .trim();
-    if (!cleaned) continue;
-    const key = cleaned.toLowerCase();
-    if (seen.has(key)) continue;
-    seen.add(key);
-    out.push(cleaned);
+    for (const part of raw.split(/[,;]+/)) {
+      if (out.length >= MAX_SAARAS_KEYTERMS) break;
+      const cleaned = part
+        .normalize("NFC")
+        .replace(/[\u0000-\u001f\u007f]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, MAX_SAARAS_KEYTERM_CHARS)
+        .trim();
+      if (!cleaned) continue;
+      const key = cleaned.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(cleaned);
+    }
   }
 
   return out;

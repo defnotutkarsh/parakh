@@ -9,6 +9,7 @@ import type {
 } from "../src/lib/types";
 
 type PolicyModule = typeof import("../src/lib/policy");
+type SampleFixtureModule = typeof import("../src/lib/sample-fixture");
 const {
   appendExtractionNote,
   applyPrismCriterionFallback,
@@ -37,6 +38,10 @@ const {
   validateCampaignCandidates,
   verdictToCandidateStatus,
 } = (await import(new URL("../src/lib/policy.ts", import.meta.url).href)) as PolicyModule;
+
+const { SAMPLE_CANDIDATES, SAMPLE_COMPILED_JD } = (await import(
+  new URL("../src/lib/sample-fixture.ts", import.meta.url).href
+)) as SampleFixtureModule;
 
 const TEST_JD: CompiledJD = {
   roleTitle: "Inside Sales Associate",
@@ -638,6 +643,57 @@ describe("buildTurnKeyterms", () => {
     });
     assert.equal(clampedOnly[0].length, 64);
     assert.equal(clampedOnly[1].length, 64);
+  });
+
+  it("splits comma- and semicolon-separated locations/skills into separate items (Saaras v4 HTTP 400 regression)", () => {
+    for (const sample of SAMPLE_CANDIDATES) {
+      const terms = buildTurnKeyterms({
+        compiledJd: SAMPLE_COMPILED_JD,
+        candidate: sample,
+      });
+      assert.ok(terms.length > 0 && terms.length <= 50);
+      assert.equal(
+        terms.some((t) => /[,;]/.test(t)),
+        false,
+        `${sample.name} keyterms must not contain commas or semicolons: ${terms.join(" | ")}`,
+      );
+    }
+
+    const vikram = SAMPLE_CANDIDATES.find((c) => c.name === "Vikram Singh");
+    const neha = SAMPLE_CANDIDATES.find((c) => c.name === "Neha Patel");
+    assert.ok(vikram && neha);
+
+    const vikramTerms = buildTurnKeyterms({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidate: vikram,
+    });
+    assert.ok(vikramTerms.includes("BTM Layout"));
+    assert.ok(vikramTerms.includes("Bengaluru"));
+
+    const nehaTerms = buildTurnKeyterms({
+      compiledJd: SAMPLE_COMPILED_JD,
+      candidate: neha,
+    });
+    assert.ok(nehaTerms.includes("Indiranagar"));
+    assert.ok(nehaTerms.includes("Bengaluru"));
+
+    const semicolonTerms = buildTurnKeyterms({
+      compiledJd: { roleTitle: "Support Lead", keyterms: ["CRM, Dialer; Billing"] },
+      candidate: {
+        name: "Vikram Singh",
+        facts: {
+          location: "BTM Layout, Bengaluru",
+          skills: ["Cold Calling; Excel, HubSpot"],
+        },
+      },
+    });
+    assert.equal(
+      semicolonTerms.some((t) => /[,;]/.test(t)),
+      false,
+    );
+    for (const expected of ["CRM", "Dialer", "Billing", "BTM Layout", "Bengaluru", "Cold Calling", "Excel", "HubSpot"]) {
+      assert.ok(semicolonTerms.includes(expected), `Missing split keyterm: ${expected}`);
+    }
   });
 });
 
