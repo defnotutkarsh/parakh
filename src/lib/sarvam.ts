@@ -286,11 +286,30 @@ export async function sarvamChat(params: {
   messages: ChatMessage[];
   temperature?: number;
   maxTokens?: number;
+  responseFormat?: { type: "json_object" };
+  frequencyPenalty?: number;
+  seed?: number;
   apiKey?: string | null;
   timeoutMs?: number;
 }): Promise<TimedResult<{ content: string; usage?: ChatUsage; raw: unknown }>> {
   const t0 = performance.now();
   const { key, isByok } = resolveSarvamAuth(params.apiKey);
+
+  const requestBody: Record<string, unknown> = {
+    model: "sarvam-105b-conversations",
+    temperature: params.temperature ?? 0.25,
+    max_tokens: params.maxTokens ?? 400,
+    messages: params.messages,
+  };
+  if (params.responseFormat !== undefined) {
+    requestBody.response_format = params.responseFormat;
+  }
+  if (params.frequencyPenalty !== undefined) {
+    requestBody.frequency_penalty = params.frequencyPenalty;
+  }
+  if (params.seed !== undefined) {
+    requestBody.seed = params.seed;
+  }
 
   const raw = await sarvamFetchJson({
     url: `${SARVAM_BASE}/v2/chat/completions`,
@@ -300,12 +319,7 @@ export async function sarvamChat(params: {
         "api-subscription-key": key,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        model: "sarvam-105b-conversations",
-        temperature: params.temperature ?? 0.25,
-        max_tokens: params.maxTokens ?? 400,
-        messages: params.messages,
-      }),
+      body: JSON.stringify(requestBody),
     },
     timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.chat,
     label: "Sarvam 105B",

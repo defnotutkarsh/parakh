@@ -201,6 +201,7 @@ export async function POST(request: Request) {
       messages: buildJdCompilerMessages(jdText),
       temperature: 0.15,
       maxTokens: 900,
+      responseFormat: { type: "json_object" },
       apiKey: byokHeader,
     });
 

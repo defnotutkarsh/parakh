@@ -380,6 +380,7 @@ export async function POST(request: Request) {
       }),
       temperature: 0.1,
       maxTokens: 1100,
+      responseFormat: { type: "json_object" },
       timeoutMs: 14_000,
       apiKey: byokHeader,
     });
