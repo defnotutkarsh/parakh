@@ -345,6 +345,9 @@ describe("prompts natural-voice invariants", () => {
     // Explicit role lock prevents swapping candidate & counterpart roles on setup
     assert.match(s2Turn2, /NEVER SWAP ROLES/);
     assert.match(s2Turn2, /The candidate ALWAYS plays the hired role; YOU ALWAYS play the counterpart/);
+    // Stage 2 isolation blocks hallucinated Stage 1 resume/registration/membership mentions
+    assert.match(s2Turn2, /STRICT STAGE 2 ISOLATION/);
+    assert.match(s2Turn2, /registrations, licenses, memberships/i);
 
     // Trailing turn directives carry per-turn transition / non-caving / closing logic
     const setupDirective =
@@ -376,6 +379,23 @@ describe("prompts natural-voice invariants", () => {
     });
     assert.match(stateText, /resume_evidence=/);
     assert.match(stateText, /Zoho CRM/);
+
+    // Stage 2 Prism state sends stage2Brief (not Stage 1 resume flags) and marks domain answers on-topic
+    const stage2StateText = buildPrismStageGateState({
+      compiledJd: SAMPLE_COMPILED_JD,
+      flags: SAMPLE_CANDIDATES[0].flags,
+      probeQuestions: SAMPLE_CANDIDATES[0].probeQuestions,
+      stage: 2,
+      turnCount: 4,
+      transcript: [
+        { role: "candidate", text: "It saves 2 hours of billing daily.", stage: 2, turnNumber: 4 },
+      ],
+    });
+    assert.match(stage2StateText, /Stage 2 brief \(roleplay\):/);
+    assert.equal(stage2StateText.includes("Resume policy flags:"), false);
+
+    const stage2GateQs = buildPrismStageGateQuestions(true, 2);
+    assert.match(stage2GateQs.off_topic_guard.instructions, /Domain-specific.*ON-TOPIC/i);
   });
 
   it("maps all 12 language modes to exact resume extraction scripts and uses script-safe spokenName in openers", () => {

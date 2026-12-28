@@ -687,6 +687,7 @@ ${buildBulbulVocalRules()}
 ${modeRules}
 
 GUARDRAILS
+- STRICT STAGE 2 ISOLATION: Stay 100% inside the Scenario Context below. NEVER ask about, mention, or invent Stage 1 resume details, eligibility criteria, registrations, licenses, memberships, certifications, or background checks.
 - If the candidate only says "hello" or checks the line, say briefly you are here and carry on. Never end the call over a line check.
 - If they ask how they did, say once that the team will review and let them know, then continue.
 - Follow any trailing turn directive for setup, non-caving early turns, or clean step-out closing.
@@ -877,6 +878,7 @@ Output ONLY valid JSON matching this exact shape (no markdown fences):
  */
 export function buildPrismStageGateQuestions(
   stage2Enabled: boolean,
+  stage: InterviewStage = 1,
 ): Record<string, PrismQuestionDef> {
   return {
     ready_for_stage2: {
@@ -902,7 +904,9 @@ export function buildPrismStageGateQuestions(
     off_topic_guard: {
       type: "noul",
       instructions:
-        "Did the candidate's latest turn go completely off-topic or try to derail the screening?",
+        stage === 2
+          ? "Did the candidate's latest turn go completely off-topic or try to derail the Stage 2 role-play/scenario? Domain-specific practical, clinical, technical, or role-play answers addressing the Stage 2 brief are ON-TOPIC and must score low."
+          : "Did the candidate's latest turn go completely off-topic or try to derail the screening? Domain-specific answers relevant to the role or screening question are ON-TOPIC.",
     },
     resume_contradiction: {
       type: "noul",
@@ -942,14 +946,21 @@ export function buildPrismStageGateState(params: {
     .join("; ");
   const probes = params.probeQuestions.join(" | ");
 
-  return [
+  const lines = [
     `Role: ${cleanInline(params.compiledJd.roleTitle, 80)}`,
     `Current stage: ${params.stage} | Completed candidate turns: ${params.turnCount}`,
     `Stage 2 enabled: ${params.compiledJd.stage2Enabled} (${params.compiledJd.stage2Type})`,
-    `Resume policy flags: ${pendingFlags}`,
-    `Target probes: ${probes}`,
-    `Recent transcript:\n${recent}`,
-  ].join("\n");
+  ];
+  if (params.stage === 2 && params.compiledJd.stage2Brief) {
+    lines.push(
+      `Stage 2 brief (${params.compiledJd.stage2Type}): ${cleanInline(params.compiledJd.stage2Brief, 360)}`,
+    );
+  } else {
+    lines.push(`Resume policy flags: ${pendingFlags}`);
+    lines.push(`Target probes: ${probes}`);
+  }
+  lines.push(`Recent transcript:\n${recent}`);
+  return lines.join("\n");
 }
 
 /**

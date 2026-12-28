@@ -1,6 +1,8 @@
 import {
   chooseHonorific,
   countCandidateTurns,
+  isOffTopicForStage,
+  reconcileCandidateCriteria,
   sanitizeValue,
   shouldStartStage2,
   spokenExperience,
@@ -82,15 +84,19 @@ function validateSessionState(raw: unknown): VoiceTurnSessionState | null {
   const s = raw as Partial<VoiceTurnSessionState>;
   if (!s.compiledJd?.roleTitle || !Array.isArray(s.compiledJd.criteria)) return null;
   if (!s.candidate || typeof s.candidate.name !== "string") return null;
+  const reconciled = reconcileCandidateCriteria({
+    compiledJd: s.compiledJd,
+    flags: Array.isArray(s.candidate.flags) ? s.candidate.flags : [],
+    probeQuestions: Array.isArray(s.candidate.probeQuestions) ? s.candidate.probeQuestions : [],
+    facts: s.candidate.facts,
+  });
   return {
     compiledJd: s.compiledJd,
     candidate: {
       id: String(s.candidate.id || "candidate"),
       name: s.candidate.name,
-      flags: Array.isArray(s.candidate.flags) ? s.candidate.flags : [],
-      probeQuestions: Array.isArray(s.candidate.probeQuestions)
-        ? s.candidate.probeQuestions
-        : [],
+      flags: reconciled.flags,
+      probeQuestions: reconciled.probeQuestions,
       facts: s.candidate.facts,
     },
     language: parseLanguage(s.language),
@@ -533,11 +539,11 @@ export async function POST(request: Request) {
           shouldStartStage2(stageRoute, routeConfidence, readyScore),
         readyScore,
         stageRoute,
-        offTopic: offTopicScore >= 0.65,
+        offTopic: isOffTopicForStage(state.stage, offTopicScore),
         offTopicScore,
         answerClarityPct,
         confidence: routeConfidence,
-        resumeContradiction: resumeContradictionScore >= 0.65,
+        resumeContradiction: state.stage === 1 && resumeContradictionScore >= 0.65,
         resumeContradictionScore,
         promptInjection: promptInjectionScore >= 0.65,
         promptInjectionScore,
@@ -556,7 +562,7 @@ export async function POST(request: Request) {
         turnCount: nextTurnCount,
         transcript: updatedTranscript,
       }),
-      questions: buildPrismStageGateQuestions(stage2Enabled),
+      questions: buildPrismStageGateQuestions(stage2Enabled, state.stage),
       apiKey: byokHeader,
     };
 

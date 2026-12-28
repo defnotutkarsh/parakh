@@ -714,3 +714,214 @@ export function shouldStartStage2(
     readyScore >= 0.65
   );
 }
+
+export const STAGE1_OFF_TOPIC_THRESHOLD = 0.65;
+export const STAGE2_OFF_TOPIC_THRESHOLD = 0.82;
+
+/**
+ * Stage-aware off-topic threshold: Stage 2 practical/role-play turns allow richer
+ * domain vocabulary without false-positive off-topic deflections.
+ */
+export function isOffTopicForStage(
+  stage: InterviewStage,
+  offTopicScore: number,
+): boolean {
+  const threshold = stage === 2 ? STAGE2_OFF_TOPIC_THRESHOLD : STAGE1_OFF_TOPIC_THRESHOLD;
+  return offTopicScore >= threshold;
+}
+
+const PROBE_STOPWORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "that",
+  "this",
+  "your",
+  "their",
+  "about",
+  "into",
+  "have",
+  "has",
+  "been",
+  "confirm",
+  "ask",
+  "verify",
+  "check",
+  "call",
+  "resume",
+  "role",
+  "candidate",
+  "work",
+  "experience",
+  "status",
+  "current",
+  "looks",
+  "below",
+  "bar",
+  "step",
+  "how",
+  "you",
+  "did",
+  "are",
+  "can",
+  "will",
+  "walk",
+  "through",
+  "handled",
+  "they",
+  "what",
+]);
+
+function extractProbeKeywords(text: string): Set<string> {
+  const words = text
+    .toLowerCase()
+    .replace(/[_-]+/g, " ")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .split(/\s+/);
+  const out = new Set<string>();
+  for (const w of words) {
+    if (w.length >= 3 && !PROBE_STOPWORDS.has(w)) {
+      out.add(w);
+    }
+  }
+  return out;
+}
+
+function hasKeywordOverlap(a: Set<string>, b: Set<string>): boolean {
+  for (const token of a) {
+    if (b.has(token)) return true;
+  }
+  return false;
+}
+
+/**
+ * Reconciles incoming candidate `flags` and `probeQuestions` against the current
+ * `compiledJd.criteria` so deleting or editing a criterion in the Role Brief
+ * guarantees Asha never probes or fails a candidate on a deleted criterion.
+ */
+export function reconcileCandidateCriteria(params: {
+  compiledJd: CompiledJD;
+  flags: PolicyFlag[];
+  probeQuestions?: string[];
+  facts?: CandidateFacts;
+}): { flags: PolicyFlag[]; probeQuestions: string[] } {
+  const activeCriteria = Array.isArray(params.compiledJd.criteria)
+    ? params.compiledJd.criteria
+    : [];
+  const activeById = new Map(activeCriteria.map((c) => [c.id, c]));
+
+  const keptFlags: PolicyFlag[] = [];
+  const seenFlagIds = new Set<string>();
+  const droppedFlags: PolicyFlag[] = [];
+
+  for (const flag of Array.isArray(params.flags) ? params.flags : []) {
+    const criterion = activeById.get(flag.criterionId);
+    if (!criterion) {
+      droppedFlags.push(flag);
+      continue;
+    }
+    if (seenFlagIds.has(flag.criterionId)) continue;
+    seenFlagIds.add(flag.criterionId);
+    keptFlags.push({
+      ...flag,
+      label: criterion.label,
+      required: criterion.required,
+    });
+  }
+
+  const activeExactProbes = new Set<string>();
+  const activeKeywords = new Set<string>();
+  for (const c of activeCriteria) {
+    if (c.probeHint) activeExactProbes.add(sanitizeValue(c.probeHint, 180).toLowerCase());
+    if (c.label) activeExactProbes.add(sanitizeValue(c.label, 180).toLowerCase());
+    for (const kw of extractProbeKeywords(`${c.id} ${c.label} ${c.probeHint ?? ""}`)) {
+      activeKeywords.add(kw);
+    }
+  }
+
+  const droppedOnlyKeywords = new Set<string>();
+  for (const df of droppedFlags) {
+    for (const kw of extractProbeKeywords(`${df.criterionId} ${df.label}`)) {
+      if (!activeKeywords.has(kw)) {
+        droppedOnlyKeywords.add(kw);
+      }
+    }
+  }
+
+  const probeTopic = sanitizeValue(params.facts?.probeTopic, 80);
+  const topicKeywords = probeTopic ? extractProbeKeywords(probeTopic) : new Set<string>();
+  const probeTopicLower = probeTopic.toLowerCase();
+
+  const keptProbes: string[] = [];
+  const seenProbes = new Set<string>();
+  const pushProbe = (raw: string) => {
+    const clean = sanitizeValue(raw, 180);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (seenProbes.has(key) || keptProbes.length >= 4) return;
+    seenProbes.add(key);
+    keptProbes.push(clean);
+  };
+
+  for (const rawProbe of Array.isArray(params.probeQuestions) ? params.probeQuestions : []) {
+    const clean = sanitizeValue(rawProbe, 180);
+    if (!clean) continue;
+    const lower = clean.toLowerCase();
+    const probeKeywords = extractProbeKeywords(clean);
+
+    // Exact match to an active criterion hint/label always stays
+    if (activeExactProbes.has(lower)) {
+      pushProbe(clean);
+      continue;
+    }
+
+    // Drop any probe referencing keywords unique to a deleted criterion
+    if (droppedOnlyKeywords.size > 0 && hasKeywordOverlap(probeKeywords, droppedOnlyKeywords)) {
+      continue;
+    }
+
+    // Keep concrete resume verification probes tied to facts.probeTopic
+    const isResumeTopicProbe =
+      lower.startsWith("walk through how you handled ") ||
+      (probeTopicLower.length > 0 &&
+        (lower.includes(probeTopicLower) || hasKeywordOverlap(probeKeywords, topicKeywords)));
+    if (isResumeTopicProbe) {
+      pushProbe(clean);
+      continue;
+    }
+
+    // Otherwise keep only probes grounded in at least one active criterion
+    if (activeCriteria.length > 0 && hasKeywordOverlap(probeKeywords, activeKeywords)) {
+      pushProbe(clean);
+    }
+  }
+
+  // If all incoming probes were orphaned/empty, rebuild probes strictly from active criteria + probeTopic
+  if (keptProbes.length === 0) {
+    for (const c of activeCriteria) {
+      const f = keptFlags.find((x) => x.criterionId === c.id);
+      if (c.required && f?.status === "unknown") {
+        pushProbe(c.probeHint || `Confirm ${c.label} on the call.`);
+      }
+    }
+    if (probeTopic) {
+      pushProbe(`Walk through how you handled "${probeTopic}" step by step.`);
+    }
+    for (const c of activeCriteria) {
+      const f = keptFlags.find((x) => x.criterionId === c.id);
+      if (c.required && f?.status === "false") {
+        pushProbe(c.probeHint || `Verify current status on ${c.label}.`);
+      }
+    }
+    for (const c of activeCriteria) {
+      const f = keptFlags.find((x) => x.criterionId === c.id);
+      if (!c.required && f?.status === "unknown") {
+        pushProbe(c.probeHint || `Ask about ${c.label}.`);
+      }
+    }
+  }
+
+  return { flags: keptFlags, probeQuestions: keptProbes };
+}

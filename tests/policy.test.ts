@@ -18,8 +18,10 @@ const {
   escapeFormulaSafeCsvCell,
   evaluateCandidatePolicy,
   formatIstDate,
+  isOffTopicForStage,
   normalizeIndianPhone,
   normalizeThreeValued,
+  reconcileCandidateCriteria,
   sanitizeValue,
   shouldStartStage2,
   spokenExperience,
@@ -410,5 +412,98 @@ describe("shouldStartStage2", () => {
     assert.equal(shouldStartStage2("start_stage2", 0.72, 0.45), true);
     assert.equal(shouldStartStage2("probe_more", 0.5, 0.65), true);
     assert.equal(shouldStartStage2("probe_more", 0.95, 0.64), false);
+  });
+});
+
+describe("Checkpoint 3 Stranger Test guards (deleted criteria + Stage 2 off-topic)", () => {
+  it("strips deleted criteria from flags and drops orphaned probeQuestions while keeping active & resume probes", () => {
+    const editedJd: CompiledJD = {
+      ...TEST_JD,
+      criteria: [
+        {
+          id: "outbound_exp",
+          label: "1+ yr outbound calling",
+          required: true,
+          probeHint: "Ask about daily call volume.",
+        },
+      ],
+    };
+
+    const staleFlags: PolicyFlag[] = [
+      {
+        criterionId: "outbound_exp",
+        label: "Old outbound label",
+        status: "true",
+        evidence: "2 years outbound",
+        required: false,
+      },
+      {
+        criterionId: "rci_registration",
+        label: "Active RCI registration license",
+        status: "false",
+        evidence: "Not listed on resume",
+        required: true,
+      },
+    ];
+
+    const reconciled = reconcileCandidateCriteria({
+      compiledJd: editedJd,
+      flags: staleFlags,
+      probeQuestions: [
+        "Confirm active RCI registration number and renewal status.",
+        "Ask about daily call volume.",
+        'Walk through how you handled "Zoho CRM pipeline" step by step.',
+      ],
+      facts: {
+        name: "Aarav Sharma",
+        phone: "+919876543210",
+        email: null,
+        location: "Bengaluru",
+        totalExperienceMonths: 24,
+        relevantExperienceMonths: 24,
+        currentOrLastRole: "Sales Executive",
+        skills: [],
+        languages: [],
+        shiftAvailability: "true",
+        noticePeriodDays: null,
+        highlights: [],
+        criterionClaims: {},
+        probeTopic: "Zoho CRM pipeline",
+      },
+    });
+
+    // Deleted criterion flag is removed and active criterion metadata stays synced
+    assert.equal(reconciled.flags.length, 1);
+    assert.equal(reconciled.flags[0].criterionId, "outbound_exp");
+    assert.equal(reconciled.flags[0].label, "1+ yr outbound calling");
+    assert.equal(reconciled.flags[0].required, true);
+
+    // Orphaned RCI probe is dropped; active probe + resume probeTopic stay
+    assert.equal(
+      reconciled.probeQuestions.some((q) => /rci|registration/i.test(q)),
+      false,
+    );
+    assert.ok(reconciled.probeQuestions.includes("Ask about daily call volume."));
+    assert.ok(
+      reconciled.probeQuestions.includes(
+        'Walk through how you handled "Zoho CRM pipeline" step by step.',
+      ),
+    );
+
+    // Even when flags were already stripped client-side, orphaned probes are still dropped
+    const alreadyFiltered = reconcileCandidateCriteria({
+      compiledJd: editedJd,
+      flags: [reconciled.flags[0]],
+      probeQuestions: ["Verify RCI registration membership.", "Ask about daily call volume."],
+    });
+    assert.deepEqual(alreadyFiltered.probeQuestions, ["Ask about daily call volume."]);
+  });
+
+  it("enforces higher Stage 2 off-topic threshold (0.82) vs Stage 1 (0.65)", () => {
+    assert.equal(isOffTopicForStage(1, 0.64), false);
+    assert.equal(isOffTopicForStage(1, 0.65), true);
+    assert.equal(isOffTopicForStage(2, 0.65), false);
+    assert.equal(isOffTopicForStage(2, 0.81), false);
+    assert.equal(isOffTopicForStage(2, 0.82), true);
   });
 });

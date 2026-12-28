@@ -3,6 +3,7 @@ import {
   countCandidateTurns,
   MIN_CANDIDATE_TURNS_FOR_VERDICT,
   normalizeThreeValued,
+  reconcileCandidateCriteria,
   sanitizeValue,
 } from "@/lib/policy";
 import {
@@ -133,7 +134,15 @@ export async function POST(request: Request) {
     }
 
     const transcript = Array.isArray(body.transcript) ? body.transcript : [];
-    const flags = Array.isArray(body.candidate.flags) ? body.candidate.flags : [];
+    const reconciled = reconcileCandidateCriteria({
+      compiledJd: body.compiledJd,
+      flags: Array.isArray(body.candidate.flags) ? body.candidate.flags : [],
+      probeQuestions: Array.isArray(body.candidate.probeQuestions)
+        ? body.candidate.probeQuestions
+        : [],
+      facts: body.candidate.facts,
+    });
+    const flags = reconciled.flags;
     const stageReached = body.stageReached === 2 ? 2 : 1;
     const stage2Enabled = body.compiledJd.stage2Enabled ?? true;
 
