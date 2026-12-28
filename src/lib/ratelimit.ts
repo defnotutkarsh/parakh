@@ -18,7 +18,8 @@ export type RateLimitBucket =
   | "compile-jd"
   | "scorecard"
   | "translate"
-  | "telephony-dial";
+  | "telephony-dial"
+  | "voice-call";
 
 export interface BucketRule {
   maxRequests: number;
@@ -32,6 +33,8 @@ export const DEFAULT_BUCKET_RULES: Record<RateLimitBucket, BucketRule> = {
   scorecard: { maxRequests: 12, windowMs: 60_000 }, // 12 scorecards/min
   translate: { maxRequests: 20, windowMs: 60_000 }, // 20 uncached translations/min
   "telephony-dial": { maxRequests: 10, windowMs: 60_000 }, // 10 dial/dry-run calls/min per IP
+  // Per call, not per IP: 8 turns plus room for retries, over a call token's lifetime
+  "voice-call": { maxRequests: 24, windowMs: 60 * 60_000 },
 };
 
 const MAX_STORE_KEYS = 2000;
@@ -119,9 +122,9 @@ export class SlidingWindowRateLimiter {
 
   private pruneOldKeys(nowMs: number): void {
     if (this.store.size < MAX_STORE_KEYS) return;
-    const maxWindow = Math.max(...Object.values(this.rules).map((r) => r.windowMs));
     for (const [key, stamps] of this.store.entries()) {
-      const fresh = stamps.filter((t) => nowMs - t < maxWindow);
+      const bucket = key.slice(0, key.indexOf(":")) as RateLimitBucket;
+      const fresh = stamps.filter((t) => nowMs - t < this.rules[bucket].windowMs);
       if (fresh.length === 0) {
         this.store.delete(key);
       } else {
@@ -202,6 +205,25 @@ export function checkRequestRateLimit(params: {
     bucket: params.bucket,
     isByok: params.isByok,
     nowMs: params.nowMs,
+  });
+}
+
+// Separate store, so a flood of new calls cannot push out the per-IP counts.
+const callLimiter = new SlidingWindowRateLimiter();
+
+/**
+ * Limits how often one demo call can hit the server. The signed count alone cannot
+ * stop someone from sending the same early token again and again.
+ */
+export function checkCallRequestBudget(
+  callId: string,
+  nowMs?: number,
+): RateLimitCheckResult {
+  return callLimiter.check({
+    ip: callId,
+    bucket: "voice-call",
+    isByok: false,
+    nowMs,
   });
 }
 

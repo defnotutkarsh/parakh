@@ -422,11 +422,48 @@ function scorecardVerdictRank(candidate: CandidateRecord): number {
 }
 
 /**
+ * Adds an uploaded resume to a job. If that person is already there and has been
+ * screened, their record is kept as it is; otherwise the fresh parse replaces it
+ * under the same id, so a saved call stays attached.
+ */
+export function mergeUploadedCandidate(
+  candidates: CandidateRecord[],
+  incoming: CandidateRecord,
+): { candidates: CandidateRecord[]; candidateId: string; keptExisting: boolean } {
+  const existing = candidates.find(
+    (c) =>
+      c.id === incoming.id ||
+      (incoming.resumeHash && c.resumeHash === incoming.resumeHash),
+  );
+  if (!existing) {
+    return {
+      candidates: [incoming, ...candidates],
+      candidateId: incoming.id,
+      keptExisting: false,
+    };
+  }
+  if (existing.scorecard) {
+    return { candidates, candidateId: existing.id, keptExisting: true };
+  }
+  return {
+    candidates: candidates.map((c) =>
+      c === existing ? { ...incoming, id: existing.id } : c,
+    ),
+    candidateId: existing.id,
+    keptExisting: false,
+  };
+}
+
+/**
  * Deduplicates campaign candidates using the exact phone (last 10 digits) and
  * trimmed lowercase name matching rules from `validateCampaignRoster`.
  * Uses connected-component grouping so chained phone/name duplicates resolve to one winner.
+ * `hasSavedCall` keeps an unscored applicant whose call is saved over one without a call.
  */
-export function dedupeCampaignCandidates(candidates: CandidateRecord[]): {
+export function dedupeCampaignCandidates(
+  candidates: CandidateRecord[],
+  hasSavedCall: (candidateId: string) => boolean = () => false,
+): {
   candidates: CandidateRecord[];
   removedCount: number;
   removedIds: string[];
@@ -532,7 +569,9 @@ export function dedupeCampaignCandidates(candidates: CandidateRecord[]): {
           return bRank - aRank;
         }
       }
-      return aIdx - bIdx;
+      return (
+        Number(hasSavedCall(b.id)) - Number(hasSavedCall(a.id)) || aIdx - bIdx
+      );
     });
 
     const winnerIdx = sorted[0];

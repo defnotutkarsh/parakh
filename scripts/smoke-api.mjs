@@ -7,7 +7,7 @@
  *
  * Verifies all 5 Backend API routes, BYOK strictness, 4 MB upload guard,
  * SHA-256 caching, Saaras v4 audio + keyterms, 105B KV caching telemetry,
- * Prism Stage 1 -> Stage 2 gate, turn-8 closing + turn-9 cap, and Scorecard.
+ * Prism Stage 1 -> Stage 2 gate, server-side turn counting, and Scorecard.
  */
 
 const BASE = (process.argv[2] || process.env.PARAKH_BASE_URL || "http://127.0.0.1:3000").replace(
@@ -180,9 +180,9 @@ async function main() {
     }),
   );
 
-  // 4. POST /api/voice-turn (start + real audio roundtrip + Stage 2 transition + turn caps)
+  // 4. POST /api/voice-turn (start + real audio roundtrip + Stage 2 transition + turn counting)
   results.push(
-    await runStep("4. POST /api/voice-turn (start, real STT/Prism/105B/TTS, empty guard, cap)", async () => {
+    await runStep("4. POST /api/voice-turn (start, real STT/Prism/105B/TTS, empty guard, turn count)", async () => {
       assert(compiledJd && parsedCandidate, "Skipped: missing JD/candidate");
 
       const baseState = {
@@ -219,7 +219,7 @@ async function main() {
       // 4b. Empty-audio short-circuit (tiny 50-byte clip -> emptyAudio=true, turnCount stays 0)
       const emptyForm = new FormData();
       emptyForm.append("mode", "turn");
-      emptyForm.append("state", JSON.stringify({ ...baseState, transcript }));
+      emptyForm.append("state", JSON.stringify({ ...baseState, transcript, callToken: startJson.callToken }));
       emptyForm.append("audio", new Blob([new Uint8Array(50)], { type: "audio/webm" }), "silent.webm");
       const emptyRes = await fetch(`${BASE}/api/voice-turn`, {
         method: "POST",
@@ -234,7 +234,7 @@ async function main() {
       // 4c. Real audio turn (send Bulbul MP3 through Saaras v4 + keyterms + Prism + 105B + Bulbul)
       const audioForm = new FormData();
       audioForm.append("mode", "turn");
-      audioForm.append("state", JSON.stringify({ ...baseState, transcript }));
+      audioForm.append("state", JSON.stringify({ ...baseState, transcript, callToken: startJson.callToken }));
       audioForm.append("audio", new Blob([openerAudioBuf], { type: "audio/mpeg" }), "turn1.mp3");
       const turn1Res = await fetch(`${BASE}/api/voice-turn`, {
         method: "POST",
@@ -259,7 +259,7 @@ async function main() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "turn",
-          state: { ...baseState, turnCount: 1, stage: turn1Json.stage, transcript },
+          state: { ...baseState, turnCount: 1, stage: turn1Json.stage, transcript, callToken: turn1Json.callToken },
           candidateText:
             "Price objection par main unke daily billing hours aur error cost calculate karke ROI dikhata hoon aur 7-day trial close karta hoon. Role-play ke liye ready hoon.",
         }),
@@ -283,36 +283,29 @@ async function main() {
         },
       );
 
-      // 4e. Turn 8 graceful wrap-up + Turn 9 cap (429 TURN_LIMIT_REACHED)
-      const turn8Res = await fetch(`${BASE}/api/voice-turn`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "turn",
-          state: { ...baseState, turnCount: 7, stage: 2, transcript },
-          candidateText: "Main kal subah 11 baje demo book kar deta hoon aur WhatsApp par invoice sample bhej deta hoon.",
-        }),
-        signal: AbortSignal.timeout(25_000),
-      });
-      assert(turn8Res.ok, `Turn 8 HTTP ${turn8Res.status}`);
-      const turn8Json = await turn8Res.json();
-      assert(turn8Json.isCallComplete === true && turn8Json.completionReason === "turn_limit", "Turn 8 must close gracefully");
+      // 4e. The server counts turns: a false count is ignored, a missing token is refused
+      const sendTurn = (state) =>
+        fetch(`${BASE}/api/voice-turn`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            mode: "turn",
+            state: { ...baseState, stage: turn2Json.stage, transcript, ...state },
+            candidateText: "Main kal subah 11 baje demo book kar deta hoon aur WhatsApp par invoice sample bhej deta hoon.",
+          }),
+          signal: AbortSignal.timeout(45_000),
+        });
+      const falseCountRes = await sendTurn({ turnCount: 0, callToken: turn2Json.callToken });
+      assert(falseCountRes.ok, `False-count turn HTTP ${falseCountRes.status}`);
+      const falseCountJson = await falseCountRes.json();
+      assert(falseCountJson.turnCount === 3, `Server must count turn 3 itself, got ${falseCountJson.turnCount}`);
 
-      const turn9Res = await fetch(`${BASE}/api/voice-turn`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          mode: "turn",
-          state: { ...baseState, turnCount: 8, stage: 2, transcript },
-          candidateText: "One more turn",
-        }),
-        signal: AbortSignal.timeout(10_000),
-      });
-      assert(turn9Res.status === 429, `Turn 9 expected 429, got ${turn9Res.status}`);
-      const turn9Json = await turn9Res.json();
-      assert(turn9Json?.error?.code === "TURN_LIMIT_REACHED", `Expected TURN_LIMIT_REACHED, got ${turn9Json?.error?.code}`);
+      const noTokenRes = await sendTurn({ turnCount: 0 });
+      assert(noTokenRes.status === 409, `Missing token expected 409, got ${noTokenRes.status}`);
+      const noTokenJson = await noTokenRes.json();
+      assert(noTokenJson?.error?.code === "CALL_EXPIRED", `Expected CALL_EXPIRED, got ${noTokenJson?.error?.code}`);
 
-      return `stt=${turn1Json.latency?.saarasMs}ms prism=${turn1Json.latency?.prismMs}ms llm=${turn1Json.latency?.llmMs}ms tts=${turn1Json.latency?.bulbulMs}ms cachedTok=${turn2Json.latency?.cachedTokens ?? "n/a"} stage=${stageReached} turn8Close=ok turn9Cap=429`;
+      return `stt=${turn1Json.latency?.saarasMs}ms prism=${turn1Json.latency?.prismMs}ms llm=${turn1Json.latency?.llmMs}ms tts=${turn1Json.latency?.bulbulMs}ms cachedTok=${turn2Json.latency?.cachedTokens ?? "n/a"} stage=${stageReached} falseCount=ignored noToken=409`;
     }),
   );
 

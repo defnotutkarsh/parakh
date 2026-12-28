@@ -355,6 +355,7 @@ export type ApiErrorCode =
   | "MISSING_API_KEY"
   | "RATE_LIMITED"
   | "TURN_LIMIT_REACHED"
+  | "CALL_EXPIRED"
   | "UPSTREAM_AUTH_ERROR"
   | "UPSTREAM_RATE_LIMITED"
   | "UPSTREAM_TIMEOUT"
@@ -458,8 +459,11 @@ export interface VoiceTurnSessionState {
   stage: InterviewStage;
   stage2Enabled?: boolean;
   stage2Type?: Stage2Type;
+  /** Only trusted with the caller's own key; demo calls use the count in callToken. */
   turnCount: number;
   transcript: TranscriptTurn[];
+  /** Signed by the server; send back the one from the latest response. */
+  callToken?: string;
 }
 
 export interface VoiceTurnStartRequest {
@@ -492,6 +496,7 @@ export interface VoiceTurnResponse {
   prismGate?: PrismGateSnapshot;
   latency: LatencyBreakdown;
   byokUsed: boolean;
+  callToken?: string;
 }
 
 // --- POST /api/scorecard ---

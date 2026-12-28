@@ -4,6 +4,7 @@ import { describe, it } from "node:test";
 type RateLimitModule = typeof import("../src/lib/ratelimit");
 const {
   BYOK_TURN_CAP,
+  checkCallRequestBudget,
   checkSessionTurnCap,
   DEMO_TURN_CAP,
   extractClientIp,
@@ -25,6 +26,7 @@ describe("SlidingWindowRateLimiter", () => {
       scorecard: { maxRequests: 2, windowMs: 10_000 },
       translate: { maxRequests: 2, windowMs: 10_000 },
       "telephony-dial": { maxRequests: 2, windowMs: 10_000 },
+      "voice-call": { maxRequests: 2, windowMs: 10_000 },
     });
 
     const r1 = limiter.check({ ip: "10.0.0.1", bucket: "voice-turn", isByok: false, nowMs: 1000 });
@@ -55,6 +57,7 @@ describe("SlidingWindowRateLimiter", () => {
       scorecard: { maxRequests: 1, windowMs: 60_000 },
       translate: { maxRequests: 1, windowMs: 60_000 },
       "telephony-dial": { maxRequests: 1, windowMs: 60_000 },
+      "voice-call": { maxRequests: 1, windowMs: 60_000 },
     });
 
     for (let i = 0; i < 5; i++) {
@@ -151,5 +154,17 @@ describe("Bulbul TTS speakable guard & !isByok LRU cache", () => {
     assert.equal(cache.get("k2", false), null);
     assert.equal(cache.get("k1", false)?.audioBase64, "b64_1");
     assert.equal(cache.get("k3", false)?.audioBase64, "b64_3");
+  });
+});
+
+describe("checkCallRequestBudget", () => {
+  it("stops one call token from being replayed forever without affecting other calls", () => {
+    let allowed = 0;
+    for (let i = 0; i < 200; i += 1) {
+      if (checkCallRequestBudget("call-replayed", 1000 + i).allowed) allowed += 1;
+    }
+    // Room for every turn plus retries, but far below 200.
+    assert.ok(allowed >= DEMO_TURN_CAP * 2 && allowed <= DEMO_TURN_CAP * 4, `allowed ${allowed}`);
+    assert.equal(checkCallRequestBudget("call-other", 2000).allowed, true);
   });
 });

@@ -1,10 +1,26 @@
+import {
+  getClientCampaignSnapshot,
+  type CampaignRecord,
+} from "@/lib/client/campaigns";
 import type { InterviewStage, TranscriptTurn } from "@/lib/types";
 
 export interface CachedTranscriptEntry {
+  /**
+   * The job this call was for. Missing on entries saved by older versions;
+   * "" when an old entry could belong to more than one job.
+   */
+  campaignId?: string;
   candidateId: string;
   transcript: TranscriptTurn[];
   stageReached: InterviewStage;
   savedAt: number;
+  /** True from the end of the call until its scorecard is ready. */
+  awaitingScore?: boolean;
+}
+
+/** The same resume gets the same applicant id in every job, so the key needs both. */
+export function transcriptKey(campaignId: string, candidateId: string): string {
+  return `${campaignId}::${candidateId}`;
 }
 
 const TRANSCRIPT_CACHE_STORAGE_KEY = "parakh.transcript-cache.v1";
@@ -45,10 +61,60 @@ function readFromLocalStorage(): Record<string, CachedTranscriptEntry> {
         count += 1;
       }
     }
-    return count > 0 ? clean : SERVER_TRANSCRIPT_SNAPSHOT;
+    if (count === 0) return SERVER_TRANSCRIPT_SNAPSHOT;
+    const adopted = adoptLegacyTranscripts(
+      clean,
+      getClientCampaignSnapshot().campaigns,
+    );
+    // Save at once: after a later upload, the owner could look ambiguous.
+    if (adopted !== clean) writeToLocalStorage(adopted);
+    return adopted;
   } catch {
     return SERVER_TRANSCRIPT_SNAPSHOT;
   }
+}
+
+/**
+ * Older versions saved transcripts by applicant id alone. Gives each one to the
+ * job it came from: the only job with that applicant, or the only one that scored
+ * them. If that is still unclear, the entry stays stored but no job shows it.
+ */
+export function adoptLegacyTranscripts(
+  map: Record<string, CachedTranscriptEntry>,
+  campaigns: Pick<CampaignRecord, "id" | "candidates">[],
+): Record<string, CachedTranscriptEntry> {
+  if (Object.values(map).every((entry) => entry.campaignId !== undefined)) {
+    return map;
+  }
+
+  const next: Record<string, CachedTranscriptEntry> = {};
+  for (const [key, entry] of Object.entries(map)) {
+    if (entry.campaignId !== undefined) {
+      next[key] = entry;
+      continue;
+    }
+    const owners = campaigns.filter((camp) =>
+      camp.candidates.some((c) => c.id === entry.candidateId),
+    );
+    const scoredOwners = owners.filter((camp) =>
+      camp.candidates.some((c) => c.id === entry.candidateId && c.scorecard),
+    );
+    const owner =
+      owners.length === 1
+        ? owners[0]
+        : scoredOwners.length === 1
+          ? scoredOwners[0]
+          : null;
+    if (owner) {
+      next[transcriptKey(owner.id, entry.candidateId)] = {
+        ...entry,
+        campaignId: owner.id,
+      };
+    } else {
+      next[key] = { ...entry, campaignId: "" };
+    }
+  }
+  return next;
 }
 
 function writeToLocalStorage(
@@ -103,52 +169,76 @@ export function subscribeTranscriptCache(listener: () => void): () => void {
   };
 }
 
-export function saveCandidateTranscript(
-  candidateId: string,
-  transcript: TranscriptTurn[],
-  stageReached: InterviewStage,
-): void {
-  const id = candidateId.trim();
-  if (!id) return;
-
-  const current = getClientTranscriptCacheSnapshot();
-  const next: Record<string, CachedTranscriptEntry> = {
-    ...current,
-    [id]: {
-      candidateId: id,
-      transcript: transcript.map((turn) => ({ ...turn })),
-      stageReached,
-      savedAt: Date.now(),
-    },
-  };
-
-  const keys = Object.keys(next);
-  if (keys.length > MAX_TRANSCRIPT_CACHE_ENTRIES) {
-    keys
-      .sort((a, b) => (next[a]?.savedAt ?? 0) - (next[b]?.savedAt ?? 0))
-      .slice(0, keys.length - MAX_TRANSCRIPT_CACHE_ENTRIES)
-      .forEach((oldestKey) => {
-        delete next[oldestKey];
-      });
-  }
-
+function commit(next: Record<string, CachedTranscriptEntry>): void {
   clientTranscriptSnapshot = next;
   writeToLocalStorage(next);
   listeners.forEach((fn) => fn());
 }
 
-export function deleteCandidateTranscript(candidateId: string): void {
-  const id = candidateId.trim();
-  if (!id) return;
+/** Call this before scoring, so a failed scoring can never lose the call. */
+export function saveCandidateTranscript(call: {
+  campaignId: string;
+  candidateId: string;
+  transcript: TranscriptTurn[];
+  stageReached: InterviewStage;
+}): void {
+  const next: Record<string, CachedTranscriptEntry> = {
+    ...getClientTranscriptCacheSnapshot(),
+    [transcriptKey(call.campaignId, call.candidateId)]: {
+      campaignId: call.campaignId,
+      candidateId: call.candidateId,
+      transcript: call.transcript.map((turn) => ({ ...turn })),
+      stageReached: call.stageReached,
+      savedAt: Date.now(),
+      awaitingScore: true,
+    },
+  };
 
+  // When full, drop scored calls first: an unscored one exists nowhere else.
+  const keys = Object.keys(next);
+  keys
+    .sort(
+      (a, b) =>
+        Number(next[a].awaitingScore ?? false) -
+          Number(next[b].awaitingScore ?? false) ||
+        next[a].savedAt - next[b].savedAt,
+    )
+    .slice(0, Math.max(0, keys.length - MAX_TRANSCRIPT_CACHE_ENTRIES))
+    .forEach((key) => {
+      delete next[key];
+    });
+
+  commit(next);
+}
+
+export function markTranscriptScored(
+  campaignId: string,
+  candidateId: string,
+): void {
+  const key = transcriptKey(campaignId, candidateId);
   const current = getClientTranscriptCacheSnapshot();
-  if (!(id in current)) return;
+  if (!current[key]?.awaitingScore) return;
+  commit({ ...current, [key]: { ...current[key], awaitingScore: false } });
+}
 
-  const next: Record<string, CachedTranscriptEntry> = { ...current };
-  delete next[id];
+export function deleteCandidateTranscript(
+  campaignId: string,
+  candidateId: string,
+): void {
+  const key = transcriptKey(campaignId, candidateId);
+  const current = getClientTranscriptCacheSnapshot();
+  if (!(key in current)) return;
+  const next = { ...current };
+  delete next[key];
+  commit(next);
+}
 
-  clientTranscriptSnapshot =
-    Object.keys(next).length > 0 ? next : SERVER_TRANSCRIPT_SNAPSHOT;
-  writeToLocalStorage(clientTranscriptSnapshot);
-  listeners.forEach((fn) => fn());
+/** For when a job is deleted, or all of its applicants are replaced. */
+export function deleteCampaignTranscripts(campaignId: string): void {
+  const current = getClientTranscriptCacheSnapshot();
+  const kept = Object.entries(current).filter(
+    ([, entry]) => entry.campaignId !== campaignId,
+  );
+  if (kept.length === Object.keys(current).length) return;
+  commit(Object.fromEntries(kept));
 }

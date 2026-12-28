@@ -35,6 +35,9 @@ export interface CandidateCallRoomProps {
 const BUSY_LINE_FALLBACK =
   "The call line is momentarily busy. Please wait a few seconds and tap Try Again.";
 
+const CALL_EXPIRED_MESSAGE =
+  "This call was open for too long. Please end it and start again.";
+
 const MIC_ACCESS_FALLBACK =
   "Please allow microphone access in your browser, or use the typing option below.";
 
@@ -176,7 +179,9 @@ export function CandidateCallRoom({
   const displayLanguage = getDisplayLanguageName(language);
   const safeMicNotice = sanitizeCandidateMicNotice(session.micNotice);
   const sanitizedError = session.error
-    ? sanitizeCandidateError(session.error.message)
+    ? session.error.code === "CALL_EXPIRED"
+      ? CALL_EXPIRED_MESSAGE
+      : sanitizeCandidateError(session.error.message)
     : null;
 
   // Calm component-local elapsed call timer (never a countdown)

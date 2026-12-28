@@ -315,6 +315,31 @@ export function countCandidateTurns(transcript: TranscriptTurn[]): number {
   return count;
 }
 
+const MAX_TRANSCRIPT_LINE_CHARS = 2000;
+
+/**
+ * The browser sends the transcript, so keep only what a real call of this length can
+ * hold: the opening line plus two lines per finished turn. Otherwise one request could
+ * carry any amount of text into the paid models.
+ */
+export function boundCallTranscript(
+  raw: unknown,
+  turnCount: number,
+): TranscriptTurn[] {
+  if (!Array.isArray(raw)) return [];
+  return (raw as (Partial<TranscriptTurn> | null)[])
+    .filter(
+      (turn): turn is TranscriptTurn =>
+        (turn?.role === "candidate" || turn?.role === "interviewer") &&
+        typeof turn.text === "string",
+    )
+    .slice(-(2 * turnCount + 1))
+    .map((turn) => ({
+      ...turn,
+      text: turn.text.slice(0, MAX_TRANSCRIPT_LINE_CHARS),
+    }));
+}
+
 export function verdictToCandidateStatus(
   verdict: PrismScorecard["verdict"],
 ): CandidateStatus {

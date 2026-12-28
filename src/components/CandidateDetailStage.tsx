@@ -38,7 +38,11 @@ import type {
   SarvamLanguageCode,
   TranscriptTurn,
 } from "@/lib/types";
-import { ApplicantOverview, RequirementList } from "@/components/ApplicantOverview";
+import {
+  ApplicantOverview,
+  RequirementList,
+  UnscoredCallNotice,
+} from "@/components/ApplicantOverview";
 import { AshaIntroPanel } from "@/components/AshaIntroPanel";
 import { CallVoiceStage } from "@/components/CallVoiceStage";
 import { getDisplayLanguageName } from "@/components/LanguagePicker";
@@ -61,11 +65,13 @@ export interface CandidateDetailStageProps {
   byokKey: string;
   session: UseVoiceSessionReturn;
   savedTranscript?: TranscriptTurn[] | null;
+  /** The last call is saved, but its scorecard was never made. */
+  hasUnscoredCall?: boolean;
   activeTab: DetailStageTab;
   onTabChange: (tab: DetailStageTab) => void;
   isScoring: boolean;
   scorecardError: ScorecardErrorState | null;
-  onRetryScoring: () => void;
+  onScoreSavedCall: () => void;
   onOpenCandidatePreview: () => void;
   onOpenInspector: () => void;
   onTranslateLatency?: (ms: number) => void;
@@ -218,11 +224,12 @@ export function CandidateDetailStage({
   byokKey,
   session,
   savedTranscript = null,
+  hasUnscoredCall = false,
   activeTab,
   onTabChange,
   isScoring,
   scorecardError,
-  onRetryScoring,
+  onScoreSavedCall,
   onOpenCandidatePreview,
   onOpenInspector,
   onTranslateLatency,
@@ -434,7 +441,8 @@ export function CandidateDetailStage({
     // Overview and the idle call screen carry their own main button.
     if (activeTab === "overview") return null;
     if (activeTab === "call" && session.callStatus === "idle") return null;
-    if (activeTab === "scorecard" && scorecardError) return null;
+    // The error and the unscored call both carry their own main button.
+    if (activeTab === "scorecard" && (scorecardError || hasUnscoredCall)) return null;
     if (!scorecard) {
       // On Live Call idle, the Call Card's centered Start Voice Call owns the single primary CTA
       if (activeTab === "call") return null;
@@ -670,6 +678,7 @@ export function CandidateDetailStage({
             onRescreen={handleRescreen}
             onOpenCall={() => onTabChange("call")}
             onOpenScorecard={() => onTabChange("scorecard")}
+            onScoreSavedCall={hasUnscoredCall ? onScoreSavedCall : undefined}
           />
         )}
 
@@ -1170,13 +1179,18 @@ export function CandidateDetailStage({
                     <p className="text-sm text-danger-text leading-relaxed">
                       {scorecardError.message}
                     </p>
+                    {savedTranscript && (
+                      <p className="text-sm text-ink-secondary leading-relaxed">
+                        The call is saved, so you can score it later.
+                      </p>
+                    )}
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
                   <button
                     type="button"
-                    onClick={onRetryScoring}
+                    onClick={onScoreSavedCall}
                     className="inline-flex items-center min-h-11 gap-2 rounded-lg bg-action hover:bg-action-hover px-4 py-2.5 text-sm font-semibold text-white transition-colors cursor-pointer"
                   >
                     <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
@@ -1193,6 +1207,11 @@ export function CandidateDetailStage({
                   )}
                 </div>
               </section>
+            ) : !scorecard && hasUnscoredCall ? (
+              <UnscoredCallNotice
+                firstName={firstName}
+                onScoreSavedCall={onScoreSavedCall}
+              />
             ) : !scorecard ? (
               <section className="bg-white rounded-xl border border-line p-8 sm:p-14 text-center space-y-4">
                 <div className="space-y-1.5">
@@ -1215,6 +1234,13 @@ export function CandidateDetailStage({
               </section>
             ) : (
               <>
+                {hasUnscoredCall && (
+                  <UnscoredCallNotice
+                    firstName={firstName}
+                    hasOlderScorecard
+                    onScoreSavedCall={onScoreSavedCall}
+                  />
+                )}
                 <div className="grid items-start gap-6 xl:grid-cols-[1.25fr_1fr]">
                 {/* Verdict */}
                 {(() => {

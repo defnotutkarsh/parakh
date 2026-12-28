@@ -13,6 +13,7 @@ type SampleFixtureModule = typeof import("../src/lib/sample-fixture");
 const {
   appendExtractionNote,
   applyPrismCriterionFallback,
+  boundCallTranscript,
   buildDualCampaignRows,
   buildTurnKeyterms,
   chooseHonorific,
@@ -430,6 +431,29 @@ describe("fair-chance verdicts: gaps and missing scores never auto-reject", () =
       bengaluru_onsite_shift: { status: "true", evidence: "Now agrees" },
     });
     assert.equal(cleared.some((f) => f.refusedOnCall), false);
+  });
+});
+
+describe("boundCallTranscript", () => {
+  const turn = (text: string, role = "candidate") => ({ role, text, stage: 1, turnNumber: 1 });
+
+  it("keeps a genuine call as is", () => {
+    const real = [turn("Hello", "interviewer"), turn("Hi"), turn("Next?", "interviewer")];
+    assert.deepEqual(boundCallTranscript(real, 1), real);
+  });
+
+  it("allows only the opening plus two lines per counted turn, and caps line length", () => {
+    const stuffed = Array.from({ length: 500 }, (_, i) => turn(`line ${i}`));
+    assert.equal(boundCallTranscript(stuffed, 0).length, 1);
+    const kept = boundCallTranscript(stuffed, 3);
+    assert.equal(kept.length, 7);
+    assert.equal(kept[6].text, "line 499");
+    assert.equal(boundCallTranscript([turn("x".repeat(90_000))], 1)[0].text.length, 2000);
+  });
+
+  it("drops malformed entries instead of crashing", () => {
+    assert.deepEqual(boundCallTranscript("nope", 2), []);
+    assert.deepEqual(boundCallTranscript([null, 4, { role: "candidate" }, turn("ok", "system")], 5), []);
   });
 });
 

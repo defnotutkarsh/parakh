@@ -25,11 +25,17 @@ export interface ApplicantOverviewProps {
   onRescreen: () => void;
   onOpenCall: () => void;
   onOpenScorecard: () => void;
+  /** Set when the last call is saved but was never scored. */
+  onScoreSavedCall?: () => void;
 }
+
+const PRIMARY_BUTTON = "bg-action text-white hover:bg-action-hover";
+const SECONDARY_BUTTON =
+  "border border-line-strong bg-white text-ink hover:bg-subtle";
 
 /** Overview tab: what still needs asking (loud) next to what is known (quiet). */
 export function ApplicantOverview(props: ApplicantOverviewProps) {
-  const { candidate } = props;
+  const { candidate, firstName, onScoreSavedCall } = props;
   const isScreened = Boolean(candidate.scorecard);
   const flags = candidate.scorecard?.updatedFlags ?? candidate.flags;
   const knownFlags = isScreened
@@ -42,7 +48,16 @@ export function ApplicantOverview(props: ApplicantOverviewProps) {
       aria-label="Overview"
       className="grid items-start gap-6 xl:grid-cols-[1.15fr_1fr]"
     >
-      {isScreened ? <ResultPanel {...props} /> : <AskPanel {...props} />}
+      <div className="min-w-0 space-y-6">
+        {onScoreSavedCall && (
+          <UnscoredCallNotice
+            firstName={firstName}
+            hasOlderScorecard={isScreened}
+            onScoreSavedCall={onScoreSavedCall}
+          />
+        )}
+        {isScreened ? <ResultPanel {...props} /> : <AskPanel {...props} />}
+      </div>
 
       <section aria-labelledby="known-heading" className="min-w-0 xl:pt-3">
         <div className="flex items-baseline justify-between gap-3 px-1">
@@ -75,6 +90,45 @@ export function ApplicantOverview(props: ApplicantOverviewProps) {
   );
 }
 
+/** The last call finished and is saved, but scoring failed or was cut off. */
+export function UnscoredCallNotice({
+  firstName,
+  hasOlderScorecard = false,
+  onScoreSavedCall,
+}: {
+  firstName: string;
+  hasOlderScorecard?: boolean;
+  onScoreSavedCall: () => void;
+}) {
+  return (
+    <section
+      aria-labelledby="unscored-heading"
+      className="flex flex-wrap items-center justify-between gap-x-6 gap-y-4 rounded-xl border border-warm-border bg-warm-soft p-6 text-ink"
+    >
+      <div className="min-w-0 max-w-prose space-y-1">
+        <h2
+          id="unscored-heading"
+          className="font-display text-xl font-bold tracking-[-0.02em]"
+        >
+          {firstName}&rsquo;s last call isn&rsquo;t scored yet
+        </h2>
+        <p className="text-base leading-relaxed text-ink-secondary">
+          {hasOlderScorecard
+            ? "The call is saved. The scorecard you see is from an earlier call."
+            : "The call is saved, so there’s no need to call again."}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onScoreSavedCall}
+        className="inline-flex min-h-12 shrink-0 items-center rounded-lg bg-action px-5 text-base font-semibold text-white transition-colors hover:bg-action-hover cursor-pointer"
+      >
+        Score this call
+      </button>
+    </section>
+  );
+}
+
 /** Parakh's sound bars, as a quiet reminder that the next step is a voice call. */
 const SOUND_BARS = [
   34, 52, 78, 46, 28, 12, 70, 92, 58, 66, 48, 74, 38, 54, 86, 62, 30, 14, 44, 80,
@@ -91,6 +145,7 @@ function AskPanel({
   isCallActive,
   onStartCall,
   onOpenCall,
+  onScoreSavedCall,
 }: ApplicantOverviewProps) {
   const [planOpen, setPlanOpen] = useState(false);
   const gaps = candidate.flags.filter((flag) => flag.status !== "true");
@@ -152,10 +207,16 @@ function AskPanel({
             disabled={!compiledJd}
             title={!compiledJd ? "Add a job description first" : undefined}
             onClick={isCallActive ? onOpenCall : onStartCall}
-            className="inline-flex min-h-12 items-center gap-2.5 rounded-lg bg-action px-5 text-base font-semibold text-white transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
+            className={`inline-flex min-h-12 items-center gap-2.5 rounded-lg px-5 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${
+              onScoreSavedCall ? SECONDARY_BUTTON : PRIMARY_BUTTON
+            }`}
           >
             <Phone className="h-5 w-5 shrink-0" aria-hidden="true" />
-            {isCallActive ? "Return to the call" : "Start voice screen"}
+            {isCallActive
+              ? "Return to the call"
+              : onScoreSavedCall
+                ? "Call again"
+                : "Start voice screen"}
           </button>
           <p className="text-sm text-ink-secondary">
             About 3 minutes, in {languageName}
@@ -212,6 +273,7 @@ function ResultPanel({
   onRescreen,
   onOpenCall,
   onOpenScorecard,
+  onScoreSavedCall,
 }: ApplicantOverviewProps) {
   const scorecard = candidate.scorecard;
   if (!scorecard) return null;
@@ -242,8 +304,9 @@ function ResultPanel({
       : isShortlist
         ? { label: "Shortlisted", className: "bg-success-soft text-success-text border-success-border" }
         : { label: "Not a fit", className: "bg-subtle text-ink-secondary border-line" };
-  const primary = "bg-action text-white hover:bg-action-hover";
-  const secondary = "border-line-strong bg-white text-ink hover:bg-subtle";
+  const secondary = SECONDARY_BUTTON;
+  // One main button per screen: an unscored call takes it.
+  const primary = onScoreSavedCall ? secondary : PRIMARY_BUTTON;
 
   return (
     <section
@@ -298,7 +361,7 @@ function ResultPanel({
           type="button"
           onClick={onOpenScorecard}
           className={`inline-flex min-h-12 items-center rounded-lg px-5 text-base font-semibold transition-colors cursor-pointer ${
-            isReview ? primary : `border ${secondary}`
+            isReview ? primary : secondary
           }`}
         >
           {isReview ? "Review scorecard" : "See scorecard"}
@@ -308,7 +371,7 @@ function ResultPanel({
             type="button"
             disabled={!compiledJd}
             onClick={onRescreen}
-            className={`inline-flex min-h-12 items-center gap-2.5 rounded-lg border px-5 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${secondary}`}
+            className={`inline-flex min-h-12 items-center gap-2.5 rounded-lg px-5 text-base font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer ${secondary}`}
           >
             Call {firstName} again
           </button>

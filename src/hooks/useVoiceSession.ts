@@ -271,6 +271,7 @@ export function useVoiceSession(
   const stageRef = useRef<InterviewStage>(1);
   const stage2TypeRef = useRef<Stage2Type | null>(null);
   const turnCountRef = useRef(0);
+  const callTokenRef = useRef<string | undefined>(undefined);
   const transcriptRef = useRef<TranscriptTurn[]>([]);
   const isPlayingAudioRef = useRef(false);
   const scoringInFlightRef = useRef(false);
@@ -848,6 +849,7 @@ export function useVoiceSession(
       stage2Type: stage2TypeRef.current ?? jd.stage2Type,
       turnCount: turnCountRef.current,
       transcript: transcriptRef.current,
+      callToken: callTokenRef.current,
     };
   }, []);
 
@@ -894,6 +896,7 @@ export function useVoiceSession(
     ) => {
       if (sessionGenRef.current !== gen) return;
 
+      callTokenRef.current = res.callToken;
       setLastLatency(res.latency);
       optionsRef.current.onLatencyUpdate?.(res.latency);
 
@@ -1219,6 +1222,7 @@ export function useVoiceSession(
       stageRef.current = 1;
       stage2TypeRef.current = null;
       turnCountRef.current = 0;
+      callTokenRef.current = undefined;
       transcriptRef.current = [];
       startingRecRef.current = false;
       pendingStopRef.current = false;
@@ -1511,6 +1515,7 @@ export function useVoiceSession(
       const res = await voiceTurnStartApi(initialState, key);
       if (sessionGenRef.current !== gen) return;
 
+      callTokenRef.current = res.callToken;
       setLastLatency(res.latency);
       optionsRef.current.onLatencyUpdate?.(res.latency);
 

@@ -89,7 +89,7 @@ flowchart LR
 | 5 | **Bulbul v4 Flash** | `POST /text-to-speech` (`bulbul:v4-flash`, MP3) | Natural voices across 10 Indian languages, Hinglish & English (`3.761/5.0` mean UTMOS22 MOS, `570-988ms` live, `0ms` LRU hit, `enable_preprocessing: false`) |
 | 6 | **Mayura / Sarvam Translate** | `POST /translate` (`mayura:v1`, `sarvam-translate:v1`) | 1-click translation for JD briefs, live/saved transcripts, and scorecards across English and 10 Indian languages (`auto` detection, 64-entry demo LRU cache) |
 
-> **Demo Protection & BYOK:** The public demo includes a guarded per-IP rate limit, 8-turn/call cap, and a `0`-credit pre-cached sample flow. Judges and power users can enter their own Sarvam key in the in-memory **Model settings** panel (`x-sarvam-key`, never written to `localStorage`) for 14-turn calls.
+> **Demo Protection & BYOK:** The public demo includes a guarded per-IP rate limit, an 8-turn/call cap that the server counts itself (signed call token), and a `0`-credit pre-cached sample flow. Judges and power users can enter their own Sarvam key in the in-memory **Model settings** panel (`x-sarvam-key`, never written to `localStorage`) for 14-turn calls.
 
 ---
 
@@ -98,7 +98,7 @@ flowchart LR
 ```bash
 cp .env.example .env.local        # add your SARVAM_API_KEY
 npm install
-node --test tests/*.test.ts       # 61 deterministic policy, prompt, ratelimit & telephony unit tests
+node --test tests/*.test.ts       # 75 deterministic policy, prompt, ratelimit & telephony unit tests
 npm run dev                       # http://localhost:3000
 node scripts/smoke-api.mjs http://localhost:3000
 ```

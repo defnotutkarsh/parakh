@@ -1,4 +1,5 @@
 import {
+  boundCallTranscript,
   buildTurnKeyterms,
   chooseHonorific,
   countCandidateTurns,
@@ -22,6 +23,7 @@ import {
   sanitizeSpokenReply,
 } from "@/lib/prompts";
 import {
+  checkCallRequestBudget,
   checkRequestRateLimit,
   checkSessionTurnCap,
   getMaxTurnsForSession,
@@ -42,6 +44,7 @@ import {
   type ChatMessage,
   type PrismAnswer,
 } from "@/lib/sarvam";
+import { readCallToken, signCallToken, startCallTicket } from "@/lib/turn-token";
 import {
   LANGUAGE_PRESETS,
   MAX_UPLOAD_BYTES,
@@ -117,6 +120,7 @@ function validateSessionState(raw: unknown): VoiceTurnSessionState | null {
         ? Math.floor(s.turnCount)
         : 0,
     transcript: Array.isArray(s.transcript) ? s.transcript : [],
+    callToken: typeof s.callToken === "string" ? s.callToken : undefined,
   };
 }
 
@@ -275,6 +279,18 @@ export async function POST(request: Request) {
       );
     }
 
+    // The server's own key signs the turn count. Calls on the caller's key get a token
+    // too (when there is one), so removing that key mid-call does not break the call.
+    const signingKey = process.env.SARVAM_API_KEY?.trim();
+    const ticket =
+      signingKey && mode === "turn"
+        ? readCallToken(state.callToken, signingKey)
+        : startCallTicket();
+    const issueCallToken = (turnCount: number): string | undefined =>
+      signingKey && ticket
+        ? signCallToken({ ...ticket, turnCount }, signingKey)
+        : undefined;
+
     // --- MODE: START (0 LLM/STT/Prism credits — deterministic human opener + Bulbul MP3) ---
     if (mode === "start") {
       const openerText = buildOpeningLine({
@@ -303,6 +319,7 @@ export async function POST(request: Request) {
         stageTransitioned: false,
         stage2Type,
         turnCount: 0,
+        callToken: issueCallToken(0),
         maxTurns,
         isCallComplete: false,
         latency: {
@@ -315,6 +332,27 @@ export async function POST(request: Request) {
     }
 
     // --- MODE: TURN ---
+    if (!isByok) {
+      if (!ticket) {
+        return createErrorResponse(
+          409,
+          "CALL_EXPIRED",
+          "This call has expired. End it to score what you have, or start a new call.",
+        );
+      }
+      if (!checkCallRequestBudget(ticket.callId).allowed) {
+        return createErrorResponse(
+          429,
+          "TURN_LIMIT_REACHED",
+          "This call has used all its demo requests. End it to score what you have, or start a new call.",
+          { canUseByok: true },
+        );
+      }
+      // Never the browser's number: it can say anything
+      state.turnCount = ticket.turnCount;
+    }
+    state.transcript = boundCallTranscript(state.transcript, state.turnCount);
+
     const turnCap = checkSessionTurnCap(state.turnCount, isByok);
     if (!turnCap.allowed) {
       return createErrorResponse(
@@ -378,6 +416,7 @@ export async function POST(request: Request) {
         stageTransitioned: false,
         stage2Type,
         turnCount: state.turnCount,
+        callToken: issueCallToken(state.turnCount),
         maxTurns,
         isCallComplete: false,
         latency: {
@@ -428,6 +467,7 @@ export async function POST(request: Request) {
         stageTransitioned: false,
         stage2Type,
         turnCount: nextTurnCount,
+        callToken: issueCallToken(nextTurnCount),
         maxTurns,
         isCallComplete: true,
         completionReason: "turn_limit",
@@ -665,6 +705,7 @@ export async function POST(request: Request) {
           stageTransitioned: false,
           stage2Type,
           turnCount: nextTurnCount,
+          callToken: issueCallToken(nextTurnCount),
           maxTurns,
           isCallComplete: true,
           completionReason: "wrap_up",
@@ -747,6 +788,7 @@ export async function POST(request: Request) {
       stageTransitioned,
       stage2Type,
       turnCount: nextTurnCount,
+      callToken: issueCallToken(nextTurnCount),
       maxTurns,
       isCallComplete: false,
       prismGate,

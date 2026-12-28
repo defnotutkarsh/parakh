@@ -38,6 +38,7 @@ import {
   getCachedResumeParse,
   getClientCampaignSnapshot,
   getServerCampaignSnapshot,
+  mergeUploadedCandidate,
   saveCachedResumeParse,
   subscribeCampaignStore,
   syncCandidatesWithCompiledJd,
@@ -46,11 +47,14 @@ import {
   type CampaignRecord,
 } from "@/lib/client/campaigns";
 import {
+  deleteCampaignTranscripts,
   deleteCandidateTranscript,
   getClientTranscriptCacheSnapshot,
   getServerTranscriptCacheSnapshot,
+  markTranscriptScored,
   saveCandidateTranscript,
   subscribeTranscriptCache,
+  transcriptKey,
 } from "@/lib/client/transcript-cache";
 import { computeResumeCacheKey } from "@/lib/client/hash";
 import { FrontDoor } from "@/components/FrontDoor";
@@ -74,12 +78,6 @@ import { JudgeInspectorDrawer } from "@/components/JudgeInspectorDrawer";
 import { JobSetupStage } from "@/components/JobSetupStage";
 
 type AppSurface = "home" | "recruiter" | "candidate";
-
-interface FailedScorecardPayload {
-  candidateId: string;
-  transcript: TranscriptTurn[];
-  stageReached: InterviewStage;
-}
 
 interface ScopedLatencyState {
   scopeKey: string;
@@ -257,11 +255,10 @@ export default function ParakhAppPage() {
 
   const [scopedLatency, setScopedLatency] =
     useState<ScopedLatencyState | null>(null);
-  const [isScoring, setIsScoring] = useState(false);
+  // Scoring can outlive the screen it started on, so track who it is for
+  const [scoringScopeKeys, setScoringScopeKeys] = useState<string[]>([]);
   const [scorecardError, setScorecardError] =
     useState<ScorecardErrorState | null>(null);
-  const [failedScorecardPayload, setFailedScorecardPayload] =
-    useState<FailedScorecardPayload | null>(null);
 
   const stageUploadInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -277,12 +274,22 @@ export default function ParakhAppPage() {
     null;
 
   const candidateScopeKey = `${activeCampaign.id}::${selectedCandidate?.id ?? ""}`;
+  const isScoring = scoringScopeKeys.includes(candidateScopeKey);
+  const savedCall = selectedCandidate
+    ? (transcriptCache[transcriptKey(activeCampaign.id, selectedCandidate.id)] ??
+      null)
+    : null;
+
+  // Scoring finishes later, so it needs to know who is on screen at that moment.
+  const candidateScopeKeyRef = useRef(candidateScopeKey);
+  useEffect(() => {
+    candidateScopeKeyRef.current = candidateScopeKey;
+  }, [candidateScopeKey]);
 
   // Clear cross-candidate transient state whenever active campaign or candidate changes
   const [trackedScopeKey, setTrackedScopeKey] = useState(candidateScopeKey);
   if (trackedScopeKey !== candidateScopeKey) {
     setTrackedScopeKey(candidateScopeKey);
-    setFailedScorecardPayload(null);
     setScorecardError(null);
     setDetailTab("overview");
   }
@@ -360,15 +367,24 @@ export default function ParakhAppPage() {
       stageReached: InterviewStage;
     }) => {
       const compiledJd = activeCampaign.compiledJd;
-      const targetCandidate =
-        activeCampaign.candidates.find((c) => c.id === candidateId) ??
-        selectedCandidate;
+      const targetCandidate = activeCampaign.candidates.find(
+        (c) => c.id === candidateId,
+      );
       if (!compiledJd || !targetCandidate) return;
 
       const campaignId = activeCampaign.id;
       const language = activeCampaign.language;
+      const scopeKey = `${campaignId}::${candidateId}`;
+      const isStillOnScreen = () => candidateScopeKeyRef.current === scopeKey;
 
-      setIsScoring(true);
+      // Save the call before scoring it: if scoring fails, it can be scored later
+      saveCandidateTranscript({
+        campaignId,
+        candidateId,
+        transcript,
+        stageReached,
+      });
+      setScoringScopeKeys((prev) => [...prev, scopeKey]);
       setScorecardError(null);
 
       try {
@@ -412,8 +428,8 @@ export default function ParakhAppPage() {
           ),
         }));
 
-        saveCandidateTranscript(candidateId, transcript, stageReached);
-        setFailedScorecardPayload(null);
+        markTranscriptScored(campaignId, candidateId);
+        if (!isStillOnScreen()) return;
 
         handleVoiceLatencyUpdate({
           prismMs: res.latency.prismMs,
@@ -424,7 +440,9 @@ export default function ParakhAppPage() {
 
         setDetailTab("scorecard");
       } catch (err) {
-        setFailedScorecardPayload({ candidateId, transcript, stageReached });
+        // Whoever is on screen now has nothing to do with this error
+        if (!isStillOnScreen()) return;
+        setDetailTab("scorecard");
         if (err instanceof ParakhApiError) {
           setScorecardError({
             message: err.message,
@@ -437,10 +455,10 @@ export default function ParakhAppPage() {
           });
         }
       } finally {
-        setIsScoring(false);
+        setScoringScopeKeys((prev) => prev.filter((key) => key !== scopeKey));
       }
     },
-    [activeCampaign, byokKey, handleVoiceLatencyUpdate, selectedCandidate],
+    [activeCampaign, byokKey, handleVoiceLatencyUpdate],
   );
 
   const voiceSession = useVoiceSession({
@@ -487,7 +505,6 @@ export default function ParakhAppPage() {
   const resetTransientCandidateState = () => {
     voiceSession.resetSession();
     setScopedLatency(null);
-    setFailedScorecardPayload(null);
     setScorecardError(null);
   };
 
@@ -583,9 +600,7 @@ export default function ParakhAppPage() {
 
   const handleRestoreSampleCampaign = () => {
     const sample = createSampleCampaign();
-    const existingSample = store.campaigns.find((c) => c.id === sample.id);
-    existingSample?.candidates.forEach((c) => deleteCandidateTranscript(c.id));
-    sample.candidates.forEach((c) => deleteCandidateTranscript(c.id));
+    deleteCampaignTranscripts(sample.id);
     resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
@@ -605,8 +620,7 @@ export default function ParakhAppPage() {
 
   const handleDeleteCampaign = (campaignId: string) => {
     if (store.campaigns.length <= 1) return;
-    const deletedCamp = store.campaigns.find((c) => c.id === campaignId);
-    deletedCamp?.candidates.forEach((c) => deleteCandidateTranscript(c.id));
+    deleteCampaignTranscripts(campaignId);
     resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
@@ -635,8 +649,7 @@ export default function ParakhAppPage() {
 
   const handleLoadSampleIntoActive = () => {
     const sampleCandidates = structuredClone(SAMPLE_CANDIDATES);
-    activeCampaign.candidates.forEach((c) => deleteCandidateTranscript(c.id));
-    sampleCandidates.forEach((c) => deleteCandidateTranscript(c.id));
+    deleteCampaignTranscripts(activeCampaign.id);
     resetTransientCandidateState();
     setCompileError(null);
     setUploadError(null);
@@ -720,6 +733,7 @@ export default function ParakhAppPage() {
     const language = activeCampaign.language;
     let parsedCount = 0;
     let cacheHits = 0;
+    const keptNames: string[] = [];
     const errors: RosterUploadError[] = [];
 
     for (let i = 0; i < files.length; i += 1) {
@@ -771,26 +785,17 @@ export default function ParakhAppPage() {
         parsedCount += 1;
 
         mutateActiveCampaign((camp) => {
-          const existingIdx = camp.candidates.findIndex(
-            (c) =>
-              c.id === candidate.id ||
-              (candidate.resumeHash && c.resumeHash === candidate.resumeHash),
-          );
-          const nextCandidates =
-            existingIdx >= 0
-              ? camp.candidates.map((c, idx) =>
-                  idx === existingIdx ? candidate : c,
-                )
-              : [candidate, ...camp.candidates];
+          const merged = mergeUploadedCandidate(camp.candidates, candidate);
+          if (merged.keptExisting) keptNames.push(candidate.name);
 
           return {
             ...camp,
-            candidates: nextCandidates,
+            candidates: merged.candidates,
             // Never switch person mid-call: the score would go to the wrong one
             selectedCandidateId:
               isCallActiveRef.current && camp.selectedCandidateId
                 ? camp.selectedCandidateId
-                : candidate.id,
+                : merged.candidateId,
             isSample: false,
           };
         });
@@ -809,10 +814,20 @@ export default function ParakhAppPage() {
       setUploadError(errors[0]);
     }
     if (parsedCount > 0) {
+      const addedCount = parsedCount - keptNames.length;
       const cacheSuffix = cacheHits > 0 ? ` (${cacheHits} cached)` : "";
-      setLastUploadNotice(
-        `Added ${parsedCount} of ${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
-      );
+      const notices: string[] = [];
+      if (addedCount > 0) {
+        notices.push(
+          `Added ${addedCount} of ${files.length} resume${files.length > 1 ? "s" : ""}${cacheSuffix}`,
+        );
+      }
+      if (keptNames.length > 0) {
+        notices.push(
+          `Kept the scorecard for ${keptNames.join(", ")}. To start over, remove them first, then add the resume again.`,
+        );
+      }
+      setLastUploadNotice(notices.join(". "));
       if (!isCallActiveRef.current) setDetailTab("overview");
     }
   };
@@ -836,7 +851,7 @@ export default function ParakhAppPage() {
   };
 
   const handleRemoveCandidate = (candidateId: string) => {
-    deleteCandidateTranscript(candidateId);
+    deleteCandidateTranscript(activeCampaign.id, candidateId);
     if (selectedCandidate?.id === candidateId) {
       resetTransientCandidateState();
     }
@@ -856,10 +871,12 @@ export default function ParakhAppPage() {
 
   const handleDedupeCandidates = () => {
     const { candidates, removedCount, removedIds, replacementMap } =
-      dedupeCampaignCandidates(activeCampaign.candidates);
+      dedupeCampaignCandidates(activeCampaign.candidates, (id) =>
+        Boolean(transcriptCache[transcriptKey(activeCampaign.id, id)]),
+      );
     if (removedCount === 0) return;
 
-    removedIds.forEach((id) => deleteCandidateTranscript(id));
+    removedIds.forEach((id) => deleteCandidateTranscript(activeCampaign.id, id));
 
     const currentSelectedId = activeCampaign.selectedCandidateId;
     const remappedSelectedId =
@@ -891,21 +908,13 @@ export default function ParakhAppPage() {
     }
   };
 
-  const handleRetryScoring = () => {
-    if (isScoring) return;
-    if (failedScorecardPayload) {
-      void handleRequestScorecard(failedScorecardPayload);
-      return;
-    }
-    if (!selectedCandidate) return;
-    const fallbackTranscript =
-      voiceSession.transcript.length > 0
-        ? voiceSession.transcript
-        : (transcriptCache[selectedCandidate.id]?.transcript ?? []);
+  const handleScoreSavedCall = () => {
+    if (isScoring || !savedCall) return;
+    setDetailTab("scorecard");
     void handleRequestScorecard({
-      candidateId: selectedCandidate.id,
-      transcript: fallbackTranscript,
-      stageReached: voiceSession.stage,
+      candidateId: savedCall.candidateId,
+      transcript: savedCall.transcript,
+      stageReached: savedCall.stageReached,
     });
   };
 
@@ -962,9 +971,12 @@ export default function ParakhAppPage() {
   }
 
   // --- Surface 2: Guided Recruiter Workspace ---
-  const savedTranscript = selectedCandidate
-    ? (transcriptCache[selectedCandidate.id]?.transcript ?? null)
-    : null;
+  const hasUnscoredCall = Boolean(
+    savedCall &&
+      (savedCall.awaitingScore || !selectedCandidate?.scorecard) &&
+      !isScoring &&
+      !isCallActive,
+  );
 
   return (
     <div className="min-h-dvh bg-canvas text-ink lg:grid lg:grid-cols-[296px_minmax(0,1fr)]">
@@ -1021,18 +1033,18 @@ export default function ParakhAppPage() {
             language={activeCampaign.language}
             byokKey={byokKey}
             session={voiceSession}
-            savedTranscript={savedTranscript}
+            savedTranscript={savedCall?.transcript ?? null}
+            hasUnscoredCall={hasUnscoredCall}
             activeTab={detailTab}
             onTabChange={setDetailTab}
             isScoring={isScoring}
             scorecardError={scorecardError}
-            onRetryScoring={handleRetryScoring}
+            onScoreSavedCall={handleScoreSavedCall}
             onOpenCandidatePreview={handleOpenCandidatePreview}
             onOpenInspector={() => setInspectorOpen(true)}
             onTranslateLatency={handleTranslateLatency}
             onBeforeStartCall={() => {
               setScorecardError(null);
-              setFailedScorecardPayload(null);
             }}
             hasNextUnscreened={Boolean(nextUnscreenedCandidate)}
             onNextUnscreened={handleNextUnscreened}
