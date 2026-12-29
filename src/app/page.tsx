@@ -83,6 +83,7 @@ import {
 } from "@/components/RoleBriefDrawer";
 import { JudgeInspectorDrawer } from "@/components/JudgeInspectorDrawer";
 import { JobSetupStage } from "@/components/JobSetupStage";
+import { JobSetupStage, JobStepBar } from "@/components/JobSetupStage";
 
 type AppSurface = "home" | "recruiter" | "candidate";
 
@@ -364,6 +365,11 @@ export default function ParakhAppPage() {
         total: Object.keys(jobCallRun.rows).length,
       }
     : null;
+
+  const workspaceKpis = useMemo(
+    () => computeCampaignKpis(activeCampaign.candidates),
+    [activeCampaign.candidates],
+  );
 
   const nextUnscreenedCandidate = useMemo(() => {
     const list = activeCampaign.candidates;
@@ -1114,6 +1120,16 @@ export default function ParakhAppPage() {
         />
       </div>
 
+      <JobStepBar
+        hasJd={Boolean(activeCampaign.compiledJd)}
+        checkCount={activeCampaign.compiledJd?.criteria.length ?? 0}
+        applicantCount={activeCampaign.candidates.length}
+        screenedCount={workspaceKpis.screened}
+        onEditJob={() => setRoleBriefOpen(true)}
+        onAddApplicants={handleTriggerUploadFromStage}
+      />
+
+      {activeCampaign.compiledJd ? (
       <main
         className={`${
           mobileDetailOpen ? "flex" : "hidden lg:flex"
@@ -1228,6 +1244,22 @@ export default function ParakhAppPage() {
           />
         )}
       </main>
+      ) : (
+        <JobSetupStage
+          jobName={activeCampaign.name}
+          jdText={activeCampaign.jdText}
+          isCompiling={isCompiling}
+          compileError={compileError}
+          onJdTextChange={(jdText) =>
+            mutateActiveCampaign((camp) => ({ ...camp, jdText }))
+          }
+          onCreateChecklist={() => {
+            void handleCompileJd();
+          }}
+          onUseSample={handleLoadSampleIntoActive}
+          onOpenInspector={() => setInspectorOpen(true)}
+        />
+      )}
 
       <input
         ref={stageUploadInputRef}
