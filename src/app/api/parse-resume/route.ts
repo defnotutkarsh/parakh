@@ -20,6 +20,7 @@ import {
   getByokHeader,
   handleRouteError,
   resolveSarvamAuth,
+  SarvamApiError,
   sarvamChat,
   sarvamParseDocument,
 } from "@/lib/sarvam";
@@ -383,24 +384,36 @@ export async function POST(request: Request) {
 
     // 2. Facts-only extraction via Sarvam 105B with explicit IST date injection
     const istDate = formatIstDate(new Date());
-    const extractRes = await sarvamChat({
-      messages: buildResumeExtractionMessages({
-        compiledJd,
-        resumeText,
-        istDate,
-        language,
-      }),
-      temperature: 0.1,
-      maxTokens: 1100,
-      responseFormat: { type: "json_object" },
-      timeoutMs: 14_000,
-      apiKey: byokHeader,
+    const extractionMessages = buildResumeExtractionMessages({
+      compiledJd,
+      resumeText,
+      istDate,
+      language,
     });
-
-    const parsedFactsRaw = extractJsonFromLlm<Record<string, unknown>>(
-      extractRes.data.content,
-      "Resume Facts Extractor (105B)",
-    );
+    let extractRes!: Awaited<ReturnType<typeof sarvamChat>>;
+    let parsedFactsRaw!: Record<string, unknown>;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      extractRes = await sarvamChat({
+        messages: extractionMessages,
+        temperature: attempt === 0 ? 0.1 : 0.05,
+        maxTokens: attempt === 0 ? 2200 : 2800,
+        responseFormat: { type: "json_object" },
+        timeoutMs: 18_000,
+        apiKey: byokHeader,
+      });
+      try {
+        parsedFactsRaw = extractJsonFromLlm<Record<string, unknown>>(
+          extractRes.data.content,
+          "Resume Facts Extractor (105B)",
+        );
+        break;
+      } catch (err) {
+        const isBadJson =
+          err instanceof SarvamApiError && err.code === "UPSTREAM_ERROR";
+        if (attempt === 0 && isBadJson) continue;
+        throw err;
+      }
+    }
     const facts = normalizeExtractedFacts(parsedFactsRaw, compiledJd);
     if (partiallyCompleted) {
       facts.extractionNotes = appendExtractionNote(

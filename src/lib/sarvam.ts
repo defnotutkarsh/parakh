@@ -193,10 +193,14 @@ export function extractJsonFromLlm<T = Record<string, unknown>>(
         // fall through to structured error
       }
     }
+    const preview =
+      cleaned.length <= 220
+        ? cleaned
+        : `${cleaned.slice(0, 90)} ... [len=${cleaned.length}] ... ${cleaned.slice(-90)}`;
     throw new SarvamApiError(
       502,
       "UPSTREAM_ERROR",
-      `${label} returned non-JSON output: ${cleaned.slice(0, 180)}`,
+      `${label} returned non-JSON output: ${preview}`,
     );
   }
 }

@@ -873,7 +873,7 @@ Output ONLY valid JSON matching this exact shape (no markdown fences):
   "totalExperienceMonths": 0,
   "relevantExperienceMonths": 0,
   "currentOrLastRole": "string or null",
-  "skills": ["string"],
+  "skills": ["string (max 12 most relevant skills)"],
   "languages": ["string"],
   "shiftAvailability": "true" | "false" | "unknown",
   "noticePeriodDays": null,
