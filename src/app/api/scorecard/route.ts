@@ -7,6 +7,7 @@ import {
   MIN_CANDIDATE_TURNS_FOR_VERDICT,
   reconcileCandidateCriteria,
   sanitizeValue,
+  wasPracticalRoundReached,
   type PrismCriterionSignal,
 } from "@/lib/policy";
 import {
@@ -300,6 +301,7 @@ export async function POST(request: Request) {
       transcript,
       stage2Enabled,
       stageReached,
+      callCutOff: body.callCutOff === true,
     });
 
     const scorecard: PrismScorecard = {
@@ -311,6 +313,9 @@ export async function POST(request: Request) {
         policyMatch: verdictOut.policyMatch,
       },
       ...(missingScores.length > 0 ? { missingScores } : {}),
+      ...(stage2Enabled && !wasPracticalRoundReached(transcript, stageReached)
+        ? { practicalRoundNotReached: true }
+        : {}),
       confidences,
       probabilities,
       quotes,

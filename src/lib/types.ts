@@ -274,6 +274,8 @@ export interface PrismScorecard {
   };
   /** Scores the model did not return. They read 0 in `scores`, but 0 is not their value. */
   missingScores?: CallScoreKey[];
+  /** The call ended before the applicant answered in it, so `appliedRound` means nothing. */
+  practicalRoundNotReached?: boolean;
   confidences?: {
     roleFit: number;
     communication: number;
@@ -328,6 +330,16 @@ export interface CandidateFacts {
   extractionNotes?: string | null;
 }
 
+export interface PhoneCallRecord {
+  /** Made up by the browser before dialling. Whoever holds it can read the answers. */
+  id: string;
+  at: string;
+  /** "finished" means there are answers to score; "no_answer" that there are none. */
+  status: "calling" | "talking" | "finished" | "no_answer";
+  /** The call ended before Asha said goodbye, for example because the line dropped. */
+  cutOff?: boolean;
+}
+
 export interface CandidateRecord {
   id: string;
   name: string;
@@ -342,8 +354,8 @@ export interface CandidateRecord {
   resumeText?: string;
   cached?: boolean;
   isSample?: boolean;
-  /** When this person was last really phoned. */
-  phoneCallAt?: string;
+  /** The last real phone call to this person. */
+  phoneCall?: PhoneCallRecord;
   parseLatencyMs?: LatencyBreakdown;
 }
 
@@ -355,7 +367,10 @@ export type ApiErrorCode =
   | "UNSUPPORTED_MEDIA_TYPE"
   | "INVALID_BYOK_KEY"
   | "MISSING_API_KEY"
+  /** Phones cannot be rung from this server. Browser calls still work. */
   | "NOT_SET_UP"
+  /** The phone company refused the login. Browser calls still work. */
+  | "PHONE_LOGIN_REJECTED"
   | "RATE_LIMITED"
   | "TURN_LIMIT_REACHED"
   | "CALL_EXPIRED"
@@ -525,6 +540,8 @@ export interface ScorecardRequest {
   transcript: TranscriptTurn[];
   language: LanguageMode;
   stageReached: InterviewStage;
+  /** A phone call that ended early. Low scores then go to a person, not to a rejection. */
+  callCutOff?: boolean;
 }
 
 export interface ScorecardResponse {
@@ -601,4 +618,40 @@ export interface TelephonyDialResponse {
   status: string;
   answerXml: string;
   streamUrlRedacted: string;
+}
+
+// --- POST & DELETE /api/telephony/interview, POST /api/telephony/interview/results ---
+
+export interface PhoneInterviewRequest {
+  callId: string;
+  provider: TelephonyProvider;
+  toNumber: string;
+  fromNumber: string;
+  compiledJd: CompiledJD;
+  candidate: VoiceTurnCandidateContext;
+  language: LanguageMode;
+  /** Checks everything that can be checked without ringing anyone. */
+  dryRun?: boolean;
+}
+
+export interface PhoneInterviewResponse {
+  dryRun: boolean;
+  callId: string;
+}
+
+export const MAX_PHONE_RESULTS = 20;
+
+export interface PhoneCallResult {
+  callId: string;
+  /** "not_found": this call was never dialled, or its answers were already collected. */
+  status: PhoneCallRecord["status"] | "not_found";
+  /** Only once the call is over and there are answers. */
+  transcript?: TranscriptTurn[];
+  stageReached?: InterviewStage;
+  recordingId?: string;
+  cutOff?: boolean;
+}
+
+export interface PhoneResultsResponse {
+  results: PhoneCallResult[];
 }

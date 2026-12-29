@@ -16,6 +16,9 @@ import type { TelephonyProvider } from "./types";
 
 export const TELEPHONY_FETCH_TIMEOUT_MS = 10_000;
 const MAX_STREAM_URL_LENGTH = 512;
+const RING_LIMIT_SEC = 45;
+/** No interview needs longer, and a stuck call costs money by the minute. */
+export const CALL_LIMIT_SEC = 15 * 60;
 
 export interface E164ValidationResult {
   normalized: string;
@@ -50,6 +53,22 @@ export class TelephonyUpstreamError extends Error {
     this.status = status;
     this.isAuthError = options?.isAuthError ?? false;
     this.isTimeout = options?.isTimeout ?? false;
+  }
+}
+
+/** This app's public https address, or null when the phone company could not reach it. */
+export function resolvePublicHttpsOrigin(request: Request): string | null {
+  try {
+    const parsed = new URL(request.url);
+    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+    const proto = forwardedProto || parsed.protocol.replace(/:$/, "");
+    const host = (forwardedHost || parsed.host).toLowerCase();
+    if (proto !== "https") return null;
+    if (!host || host.startsWith("localhost") || host.startsWith("127.0.0.1")) return null;
+    return `https://${host}`;
+  } catch {
+    return null;
   }
 }
 
@@ -502,6 +521,8 @@ export async function dialPlivoCall(params: {
   fromNumber: string;
   toNumber: string;
   answerUrl: string;
+  /** Told when the call is over. Also limits how long it rings and lasts. */
+  endedUrl?: string;
   timeoutMs?: number;
 }): Promise<TelephonyDialResult> {
   const authId = params.authId.trim();
@@ -528,6 +549,14 @@ export async function dialPlivoCall(params: {
         to: params.toNumber,
         answer_url: params.answerUrl,
         answer_method: "POST",
+        ...(params.endedUrl
+          ? {
+              hangup_url: params.endedUrl,
+              hangup_method: "POST",
+              ring_timeout: RING_LIMIT_SEC,
+              time_limit: CALL_LIMIT_SEC,
+            }
+          : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),
     });
@@ -557,7 +586,7 @@ export async function dialPlivoCall(params: {
     throw new TelephonyUpstreamError(
       isAuth ? 401 : res.status >= 500 ? 502 : res.status,
       isAuth
-        ? `Plivo rejected your BYOK credentials (HTTP ${res.status}).`
+        ? "Plivo refused this login. Check the Auth ID and Auth Token."
         : `Plivo dial failed (HTTP ${res.status}): ${detail}`,
       { isAuthError: isAuth },
     );
@@ -582,7 +611,11 @@ export async function dialTwilioCall(params: {
   authToken: string;
   fromNumber: string;
   toNumber: string;
-  twiml: string;
+  /** What to do on the call: fixed instructions, or an address that gives them. */
+  twiml?: string;
+  answerUrl?: string;
+  /** Told when the call is over. Also limits how long it rings and lasts. */
+  endedUrl?: string;
   timeoutMs?: number;
 }): Promise<TelephonyDialResult> {
   const accountSid = params.accountSid.trim();
@@ -598,7 +631,14 @@ export async function dialTwilioCall(params: {
   const form = new URLSearchParams({
     To: params.toNumber,
     From: params.fromNumber,
-    Twiml: params.twiml,
+    ...(params.answerUrl ? { Url: params.answerUrl } : { Twiml: params.twiml ?? "" }),
+    ...(params.endedUrl
+      ? {
+          StatusCallback: params.endedUrl,
+          Timeout: String(RING_LIMIT_SEC),
+          TimeLimit: String(CALL_LIMIT_SEC),
+        }
+      : {}),
   });
 
   let res: Response;
@@ -638,7 +678,7 @@ export async function dialTwilioCall(params: {
     throw new TelephonyUpstreamError(
       isAuth ? 401 : res.status >= 500 ? 502 : res.status,
       isAuth
-        ? `Twilio rejected your BYOK credentials (HTTP ${res.status}).`
+        ? "Twilio refused this login. Check the Account SID and Auth Token."
         : `Twilio dial failed (HTTP ${res.status}): ${detail}`,
       { isAuthError: isAuth },
     );

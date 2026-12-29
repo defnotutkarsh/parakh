@@ -1170,35 +1170,13 @@ function JudgeInspectorDrawerPanel({
 
             {pstnExpanded && (
               <div className="px-4 pb-4 pt-3 border-t border-line space-y-3.5">
-                <p className="rounded-lg border border-warm-border bg-warm-soft px-3 py-2 text-xs text-warm-text leading-relaxed">
-                  Used by &ldquo;Call everyone&rdquo;. You also need your own
-                  audio bridge: a server that carries sound between the phone
-                  call and Asha. Without it the phone rings but nobody speaks.
+                <p className="text-xs text-ink-secondary leading-relaxed">
+                  Used by &ldquo;Call everyone&rdquo;. Calls come from your
+                  number and are billed to your account. To ring real phones,
+                  Asha also needs your own Sarvam key, at the top of this panel.
+                  This tab forgets both when you refresh. While a call runs, the
+                  server keeps an encrypted copy and deletes it afterwards.
                 </p>
-
-                {/* Target Candidate Summary */}
-                <div className="rounded-lg border border-line bg-canvas/70 px-3 py-2 space-y-0.5 text-xs">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-ink-muted">Target applicant</span>
-                    <span className="font-medium text-ink truncate">
-                      {candidateName || "None selected"}
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
-                    <span className="font-sans text-xs text-ink-muted">
-                      Phone
-                    </span>
-                    <span
-                      className={
-                        hasValidCandidatePhone
-                          ? "text-ink"
-                          : "text-danger-text"
-                      }
-                    >
-                      {normalizedCandidatePhone || "Missing candidate phone"}
-                    </span>
-                  </div>
-                </div>
 
                 {/* Provider Toggle */}
                 <div className="space-y-1.5">
@@ -1233,7 +1211,7 @@ function JudgeInspectorDrawerPanel({
                   </div>
                 </div>
 
-                {/* Credentials & Bridge Inputs (React state only) */}
+                {/* Credentials (React state only) */}
                 <div className="space-y-2.5">
                   <div className="space-y-1">
                     <label
@@ -1321,156 +1299,193 @@ function JudgeInspectorDrawerPanel({
                       className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
                     />
                   </div>
-
-                  <div className="space-y-1">
-                    <label
-                      htmlFor={pstnWssInputId}
-                      className="block text-xs font-medium text-ink-secondary"
-                    >
-                      Media Bridge WSS URL (wss://...)
-                    </label>
-                    <input
-                      id={pstnWssInputId}
-                      type="url"
-                      value={telephonyConfig.streamWssUrl}
-                      onChange={(e) =>
-                        updatePstnField("streamWssUrl", e.target.value)
-                      }
-                      placeholder="wss://bridge.example.com/parakh-stream"
-                      autoComplete="off"
-                      spellCheck={false}
-                      className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
-                    />
-                  </div>
                 </div>
 
-                {/* Action Buttons */}
-                <div className="flex flex-col gap-2 pt-0.5">
+                {hasAnyPstnInput && (
                   <button
                     type="button"
-                    disabled={!canRunDryRun}
-                    onClick={() => {
-                      void handleRunTelephonyDial(true);
-                    }}
-                    className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-action hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                    onClick={handleClearPstn}
+                    className="rounded-lg border border-line bg-canvas hover:bg-subtle px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer"
                   >
-                    {pstnBusyMode === "dry" && (
-                      <Loader2
-                        className="w-3.5 h-3.5 animate-spin shrink-0"
-                        aria-hidden="true"
-                      />
-                    )}
-                    <span>Validate &amp; Preview XML (Dry Run)</span>
+                    Clear phone line
                   </button>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      disabled={!canPlaceLiveCall}
-                      title={
-                        candidateIsSample
-                          ? "Sample applicants have made-up numbers, so they can't be called"
-                          : !canPlaceLiveCall
-                          ? "Enter Auth ID, Auth Token, E.164 Caller ID, wss:// Media Bridge URL, and select an applicant with a phone number"
-                          : "Place live BYOK outbound call via your own telephony account"
-                      }
-                      onClick={() => {
-                        void handleRunTelephonyDial(false);
-                      }}
-                      className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium text-ink transition-colors cursor-pointer"
-                    >
-                      {pstnBusyMode === "live" && (
-                        <Loader2
-                          className="w-3.5 h-3.5 animate-spin shrink-0"
-                          aria-hidden="true"
-                        />
-                      )}
-                      <span>Place BYOK Call</span>
-                    </button>
-
-                    {hasAnyPstnInput && (
-                      <button
-                        type="button"
-                        onClick={handleClearPstn}
-                        className="rounded-lg border border-line bg-canvas hover:bg-subtle px-3 py-2 text-xs font-medium text-ink-secondary hover:text-ink transition-colors cursor-pointer shrink-0"
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-                </div>
-
-                {!hasValidFromNumber || !hasValidStreamUrl || !hasValidCandidatePhone ? (
-                  <p className="text-[11px] text-ink-muted leading-relaxed">
-                    Dry run needs a valid E.164 Caller ID (
-                    <span className="font-mono text-ink-secondary">+...</span>), a{" "}
-                    <span className="font-mono text-ink-secondary">wss://</span>{" "}
-                    bridge URL, and a candidate phone number (₹0 spend, no
-                    credentials required). Live dialing also requires your Auth
-                    ID and Auth Token.
-                  </p>
-                ) : null}
-
-                {pstnError && (
-                  <div
-                    role="alert"
-                    className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-text leading-relaxed break-words"
-                  >
-                    {pstnError}
-                  </div>
                 )}
 
-                {pstnResult && (
-                  <div className="rounded-lg border border-success-border bg-success-soft/60 p-3 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-success-text">
-                        <CheckCircle2
-                          className="w-3.5 h-3.5 text-success shrink-0"
-                          aria-hidden="true"
-                        />
-                        <span>
-                          {pstnResult.dryRun
-                            ? `Dry run valid (${pstnResult.provider}) · ₹0`
-                            : `Call ${pstnResult.status}`}
-                        </span>
-                      </span>
+                <details className="rounded-lg border border-line">
+                  <summary className="px-3 py-2.5 text-xs font-medium text-ink-secondary hover:text-ink cursor-pointer">
+                    Advanced: use your own audio bridge
+                  </summary>
+                  <div className="border-t border-line px-3 py-3 space-y-3.5">
+                    <p className="text-xs text-ink-secondary leading-relaxed">
+                      For developers. Streams one call&rsquo;s live sound to
+                      your own wss:// server instead of Asha. &ldquo;Call
+                      everyone&rdquo; does not need it.
+                    </p>
 
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void handleCopyXml();
-                        }}
-                        className="inline-flex items-center gap-1 rounded-md border border-success-border bg-white px-2 py-1 text-[11px] font-medium text-success-text hover:bg-success-soft transition-colors cursor-pointer"
-                      >
-                        {xmlCopied ? (
-                          <>
-                            <Check className="w-3 h-3" aria-hidden="true" />
-                            <span>Copied</span>
-                          </>
-                        ) : (
-                          <>
-                            <Copy className="w-3 h-3" aria-hidden="true" />
-                            <span>Copy XML</span>
-                          </>
-                        )}
-                      </button>
+                    {/* Target Candidate Summary */}
+                    <div className="rounded-lg border border-line bg-canvas/70 px-3 py-2 space-y-0.5 text-xs">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-ink-muted">Target applicant</span>
+                        <span className="font-medium text-ink truncate">
+                          {candidateName || "None selected"}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 font-mono text-[11px] tabular-nums">
+                        <span className="font-sans text-xs text-ink-muted">
+                          Phone
+                        </span>
+                        <span
+                          className={
+                            hasValidCandidatePhone
+                              ? "text-ink"
+                              : "text-danger-text"
+                          }
+                        >
+                          {normalizedCandidatePhone || "Missing candidate phone"}
+                        </span>
+                      </div>
                     </div>
 
-                    {pstnResult.callId && (
-                      <div className="font-mono text-[11px] text-success-text break-all">
-                        callId: {pstnResult.callId}
+                    <div className="space-y-1">
+                      <label
+                        htmlFor={pstnWssInputId}
+                        className="block text-xs font-medium text-ink-secondary"
+                      >
+                        Media Bridge WSS URL (wss://...)
+                      </label>
+                      <input
+                        id={pstnWssInputId}
+                        type="url"
+                        value={telephonyConfig.streamWssUrl}
+                        onChange={(e) =>
+                          updatePstnField("streamWssUrl", e.target.value)
+                        }
+                        placeholder="wss://bridge.example.com/parakh-stream"
+                        autoComplete="off"
+                        spellCheck={false}
+                        className="w-full rounded-lg border border-line-strong bg-canvas/40 focus:bg-white px-3 py-2 font-mono text-xs text-ink placeholder:text-ink-muted focus:outline-none focus:border-ink"
+                      />
+                    </div>
+
+                    {/* Action Buttons */}
+                    <div className="flex flex-col gap-2 pt-0.5">
+                      <button
+                        type="button"
+                        disabled={!canRunDryRun}
+                        onClick={() => {
+                          void handleRunTelephonyDial(true);
+                        }}
+                        className="w-full inline-flex items-center justify-center gap-1.5 rounded-lg bg-action hover:bg-action-hover disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-semibold text-white transition-colors cursor-pointer"
+                      >
+                        {pstnBusyMode === "dry" && (
+                          <Loader2
+                            className="w-3.5 h-3.5 animate-spin shrink-0"
+                            aria-hidden="true"
+                          />
+                        )}
+                        <span>Validate &amp; Preview XML (Dry Run)</span>
+                      </button>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={!canPlaceLiveCall}
+                          title={
+                            candidateIsSample
+                              ? "Sample applicants have made-up numbers, so they can't be called"
+                              : !canPlaceLiveCall
+                              ? "Enter Auth ID, Auth Token, E.164 Caller ID, wss:// Media Bridge URL, and select an applicant with a phone number"
+                              : "Place live BYOK outbound call via your own telephony account"
+                          }
+                          onClick={() => {
+                            void handleRunTelephonyDial(false);
+                          }}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-lg border border-line-strong bg-white hover:bg-subtle disabled:opacity-50 disabled:cursor-not-allowed px-3 py-2 text-xs font-medium text-ink transition-colors cursor-pointer"
+                        >
+                          {pstnBusyMode === "live" && (
+                            <Loader2
+                              className="w-3.5 h-3.5 animate-spin shrink-0"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>Place BYOK Call</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {!hasValidFromNumber || !hasValidStreamUrl || !hasValidCandidatePhone ? (
+                      <p className="text-[11px] text-ink-muted leading-relaxed">
+                        Dry run needs a valid E.164 Caller ID (
+                        <span className="font-mono text-ink-secondary">+...</span>), a{" "}
+                        <span className="font-mono text-ink-secondary">wss://</span>{" "}
+                        bridge URL, and a candidate phone number (₹0 spend, no
+                        credentials required). Live dialing also requires your Auth
+                        ID and Auth Token.
+                      </p>
+                    ) : null}
+
+                    {pstnError && (
+                      <div
+                        role="alert"
+                        className="rounded-lg border border-danger-border bg-danger-soft px-3 py-2 text-xs text-danger-text leading-relaxed break-words"
+                      >
+                        {pstnError}
                       </div>
                     )}
 
-                    <div className="font-mono text-[10.5px] text-ink-secondary break-all">
-                      stream: {pstnResult.streamUrlRedacted}
-                    </div>
+                    {pstnResult && (
+                      <div className="rounded-lg border border-success-border bg-success-soft/60 p-3 space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="inline-flex items-center gap-1 text-xs font-semibold text-success-text">
+                            <CheckCircle2
+                              className="w-3.5 h-3.5 text-success shrink-0"
+                              aria-hidden="true"
+                            />
+                            <span>
+                              {pstnResult.dryRun
+                                ? `Dry run valid (${pstnResult.provider}) · ₹0`
+                                : `Call ${pstnResult.status}`}
+                            </span>
+                          </span>
 
-                    <pre className="max-h-48 overflow-auto rounded-md border border-line bg-white p-2.5 font-mono text-[10.5px] leading-relaxed text-ink whitespace-pre">
-                      {pstnResult.answerXml}
-                    </pre>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              void handleCopyXml();
+                            }}
+                            className="inline-flex items-center gap-1 rounded-md border border-success-border bg-white px-2 py-1 text-[11px] font-medium text-success-text hover:bg-success-soft transition-colors cursor-pointer"
+                          >
+                            {xmlCopied ? (
+                              <>
+                                <Check className="w-3 h-3" aria-hidden="true" />
+                                <span>Copied</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="w-3 h-3" aria-hidden="true" />
+                                <span>Copy XML</span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+
+                        {pstnResult.callId && (
+                          <div className="font-mono text-[11px] text-success-text break-all">
+                            callId: {pstnResult.callId}
+                          </div>
+                        )}
+
+                        <div className="font-mono text-[10.5px] text-ink-secondary break-all">
+                          stream: {pstnResult.streamUrlRedacted}
+                        </div>
+
+                        <pre className="max-h-48 overflow-auto rounded-md border border-line bg-white p-2.5 font-mono text-[10.5px] leading-relaxed text-ink whitespace-pre">
+                          {pstnResult.answerXml}
+                        </pre>
+                      </div>
+                    )}
                   </div>
-                )}
+                </details>
               </div>
             )}
           </section>

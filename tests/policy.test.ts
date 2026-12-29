@@ -28,6 +28,7 @@ const {
   findMissingCallScores,
   formatIstDate,
   isCallScoreMissing,
+  wasPracticalRoundReached,
   isOffTopicForStage,
   mergeUpdatedFlags,
   normalizeIndianPhone,
@@ -401,6 +402,43 @@ describe("fair-chance verdicts: gaps and missing scores never auto-reject", () =
     );
   });
 
+  it("never rejects on low scores from a phone call that was cut off", () => {
+    const passFlags = gapFlags.map((f): PolicyFlag => ({ ...f, status: "true" }));
+    const weak = { roleFit: 8, communication: 53, appliedRound: 3 };
+    const cutOff = judge(weak, { updatedFlags: passFlags, callCutOff: true });
+    assert.equal(cutOff.verdict, "HOLD");
+    assert.match(cutOff.policyReasons.join(" "), /cut off/);
+    assert.equal(judge(weak, { updatedFlags: passFlags }).verdict, "REJECT");
+    // Saying no to a must-have is an answer, even if the line drops later.
+    const refused = passFlags.map((f, i): PolicyFlag =>
+      i === 0 ? { ...f, required: true, status: "false", refusedOnCall: true } : f,
+    );
+    assert.equal(judge(weak, { updatedFlags: refused, callCutOff: true }).verdict, "REJECT");
+  });
+
+  it("does not count a practical round the applicant never answered in", () => {
+    const passFlags = gapFlags.map((f): PolicyFlag => ({ ...f, status: "true" }));
+    // The model gives a round nobody did nearly 0. Counted, that alone would reject.
+    const scores = { roleFit: 62, communication: 60, appliedRound: 2 };
+    const partOne = callTurns.filter((t) => t.stage === 1);
+    const intro: TranscriptTurn = {
+      role: "interviewer", text: "Let us do a role play. Ready?", stage: 2, turnNumber: 2,
+    };
+    const yes: TranscriptTurn = { role: "candidate", text: "Yes", stage: 2, turnNumber: 3 };
+    for (const transcript of [[...partOne, intro], [...partOne, intro, yes]]) {
+      assert.equal(wasPracticalRoundReached(transcript, 2), false);
+      const out = judge(scores, { updatedFlags: passFlags, transcript });
+      assert.equal(out.verdict, "HOLD");
+      assert.match(out.policyReasons.join(" "), /not reached/);
+      // Hanging up there must not skip the round on the way to a shortlist either.
+      const strong = { roleFit: 95, communication: 95, appliedRound: 2 };
+      assert.equal(judge(strong, { updatedFlags: passFlags, transcript }).verdict, "HOLD");
+    }
+    // Someone who did answer in it is still judged on it.
+    assert.equal(wasPracticalRoundReached(callTurns, 2), true);
+    assert.equal(judge(scores, { updatedFlags: passFlags }).verdict, "REJECT");
+  });
+
   it("detects malformed score answers without flagging a genuine zero", () => {
     assert.deepEqual(
       findMissingCallScores({
@@ -414,6 +452,8 @@ describe("fair-chance verdicts: gaps and missing scores never auto-reject", () =
     assert.equal(isCallScoreMissing({ missingScores: ["roleFit"] }, "communication"), false);
     assert.equal(isCallScoreMissing({ shortCallGuardTriggered: true }, "communication"), true);
     assert.equal(isCallScoreMissing({}, "roleFit"), false);
+    assert.equal(isCallScoreMissing({ practicalRoundNotReached: true }, "appliedRound"), true);
+    assert.equal(isCallScoreMissing({ practicalRoundNotReached: true }, "roleFit"), false);
   });
 
   it("marks a refusal only when the audit says so and the criterion is false", () => {

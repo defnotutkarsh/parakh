@@ -178,13 +178,66 @@ export function stillSpeaking({ rms, noiseFloor, speechChance }: HeardNow): bool
   return speechChance >= STILL_SPEAKING_CHANCE && rms > FAINT_VOICE_RMS;
 }
 
+/** Assume Asha can be heard until a few quiet seconds of her greeting show otherwise. */
+const START_ECHO_LEVEL = 0.01;
+
+export interface EchoMeter {
+  /**
+   * Call on every tick while Asha's audio plays. `learning` means the candidate cannot
+   * cut in right now, so a voice in the microphone is taken to be hers.
+   */
+  hear: (heard: HeardNow, learning: boolean) => void;
+  /** How loud Asha usually is in the microphone. */
+  level: () => number;
+}
+
+/** Without headphones the microphone also hears Asha from the speakers. Measures how loud. */
+export function createEchoMeter(): EchoMeter {
+  let level = START_ECHO_LEVEL;
+  let highestLearned = START_ECHO_LEVEL;
+  return {
+    hear: (heard, learning) => {
+      const next = soundsLikeSpeech(heard)
+        ? level + 0.05 * (heard.rms - level)
+        : level * 0.99;
+      if (learning) highestLearned = next;
+      // Otherwise a candidate talking over her would count as echo and never be let in
+      level = Math.min(next, highestLearned);
+    },
+    level: () => level,
+  };
+}
+
 /**
- * Is the candidate talking over Asha? Always needs a loud voice: what leaks from the
- * speaker is Asha's own voice, and to the model that is speech too.
+ * Is the candidate talking over Asha? Always needs a loud voice, clearly louder than her
+ * echo: to the model, Asha's own voice from the speakers is speech too.
  */
-export function isTalkingOver({ rms, noiseFloor, speechChance }: HeardNow): boolean {
+export function isTalkingOver(
+  { rms, noiseFloor, speechChance }: HeardNow,
+  echoLevel: number,
+): boolean {
   return (
-    rms > Math.max(0.075, noiseFloor * 4.2) &&
+    rms > Math.max(0.075, noiseFloor * 4.2, echoLevel * 2.5) &&
     (speechChance === null || speechChance >= SPEECH_CHANCE)
   );
+}
+
+/**
+ * How many samples at the start of a clip may hold Asha's voice. They must not be
+ * transcribed, or her words end up in the candidate's answer. Times are in milliseconds.
+ */
+export function echoSamplesInClip(clip: {
+  startedAt: number;
+  ashaStoppedAt: number;
+  /** How long her voice lingers in the room after her audio stops. */
+  echoTailMs: number;
+  echoLevel: number;
+  /** The clip started because the candidate spoke while Asha was speaking. */
+  talkedOver: boolean;
+}): number {
+  const ashaIsHeard = clip.echoLevel > FAINT_VOICE_RMS;
+  // On headphones, what was heard before she stopped is the candidate's first word
+  if (clip.talkedOver && !ashaIsHeard) return 0;
+  const cleanFrom = clip.ashaStoppedAt + (ashaIsHeard ? clip.echoTailMs : 0);
+  return Math.max(0, Math.round(((cleanFrom - clip.startedAt) * SAMPLE_RATE) / 1000));
 }

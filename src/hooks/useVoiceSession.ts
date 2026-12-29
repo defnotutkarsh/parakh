@@ -10,10 +10,13 @@ import {
 } from "@/lib/client/api";
 import { loadSileroModel } from "@/lib/client/silero";
 import {
+  createEchoMeter,
   createSpeechDetector,
+  echoSamplesInClip,
   isTalkingOver,
   soundsLikeSpeech,
   stillSpeaking,
+  type EchoMeter,
   type SpeechDetector,
 } from "@/lib/client/speech-detector";
 import {
@@ -70,7 +73,7 @@ export interface UseVoiceSessionOptions {
     transcript: TranscriptTurn[];
     stageReached: InterviewStage;
     recordingId?: string;
-  }) => Promise<void>;
+  }) => Promise<unknown>;
 }
 
 export interface UseVoiceSessionReturn {
@@ -139,6 +142,9 @@ const VAD_NOISY_ROOM_TICKS = 42; // ~2.5s sustained elevated floor @ 60ms/tick
 const VAD_QUIET_ROOM_TICKS = 34; // ~2.0s sustained quiet floor to auto-clear
 const BACKGROUND_NOISE_NOTICE = "Background noise only — speak a bit closer";
 const NOISY_ROOM_NOTICE = "Noisy room detected — Tap to Speak works best";
+const ECHO_NOTICE = "Asha heard her own voice — headphones or a lower volume will help";
+/** Go back this far when Asha picks up a line she was cut off in. */
+const RESUME_REWIND_SEC = 0.5;
 
 const PCM_WORKLET_PROCESSOR_NAME = "parakh-pcm-tap";
 const PCM_WORKLET_CODE = `
@@ -156,6 +162,11 @@ class ParakhPcmTapProcessor extends AudioWorkletProcessor {
 }
 registerProcessor("${PCM_WORKLET_PROCESSOR_NAME}", ParakhPcmTapProcessor);
 `;
+
+interface SpokenLine {
+  audioBase64: string;
+  mimeType: string;
+}
 
 function stripRawJd(jd: CompiledJD): CompiledJD {
   const slim: CompiledJD = { ...jd };
@@ -301,7 +312,7 @@ export function useVoiceSession(
   const scoringInFlightRef = useRef(false);
   const captureOriginRef = useRef<"vad" | "manual">("vad");
   const noiseFloorRef = useRef(VAD_INITIAL_NOISE_FLOOR);
-  const playbackEndedAtRef = useRef(0);
+  const playbackStoppedAtRef = useRef(0);
 
   // AudioContext + shared live meter AnalyserNode
   const audioCtxRef = useRef<AudioContext | null>(null);
@@ -311,6 +322,11 @@ export function useVoiceSession(
   // Playback refs (native HTMLAudio output preserves browser hardware AEC3)
   const audioElRef = useRef<HTMLAudioElement | null>(null);
   const audioBlobUrlRef = useRef<string | null>(null);
+  const playingLineRef = useRef<SpokenLine | null>(null);
+  /** The line the current clip cut off, so Asha can finish it if nobody was talking. */
+  const cutOffLineRef = useRef<(SpokenLine & { atSec: number }) | null>(null);
+  const isResumedLineRef = useRef(false);
+  const echoMeterRef = useRef<EchoMeter>(createEchoMeter());
   const resolvePlaybackRef = useRef<
     ((outcome: "ended" | "interrupted" | "error") => void) | null
   >(null);
@@ -336,6 +352,8 @@ export function useVoiceSession(
   const speechDetectorRef = useRef<SpeechDetector | null>(null);
   /** Where the current clip starts on the speech detector's clock. */
   const captureStartRef = useRef(0);
+  /** Samples at the start of the current clip that may hold Asha's voice. */
+  const captureEchoRef = useRef(0);
   const captureGenRef = useRef(0);
 
   // MediaRecorder fallback refs (used ONLY when WebAudio AudioContext is unavailable)
@@ -376,6 +394,13 @@ export function useVoiceSession(
     } catch {
       return null;
     }
+  }, []);
+
+  /** How long Asha can still be heard after her audio stops: room echo + speaker delay. */
+  const getEchoTailMs = useCallback((): number => {
+    // Bluetooth speakers play late. Some browsers do not report the delay.
+    const speakerDelaySec = audioCtxRef.current?.outputLatency || 0;
+    return VAD_POST_PLAYBACK_COOLDOWN_MS + Math.min(1, speakerDelaySec) * 1000;
   }, []);
 
   const clearRecInterval = useCallback(() => {
@@ -478,13 +503,10 @@ export function useVoiceSession(
 
   const stopPlaybackInternal = useCallback(
     (outcome: "ended" | "interrupted" | "error" = "interrupted") => {
-      if (outcome === "ended") {
-        playbackEndedAtRef.current = performance.now();
-      }
-
       const audio = audioElRef.current;
       audioElRef.current = null;
       if (audio) {
+        playbackStoppedAtRef.current = performance.now();
         audio.onended = null;
         audio.onerror = null;
         audio.ontimeupdate = null;
@@ -823,6 +845,7 @@ export function useVoiceSession(
       audioBase64: string,
       mimeType: string,
       gen: number,
+      resumeAtSec?: number,
     ): Promise<"ended" | "interrupted" | "error"> => {
       if (sessionGenRef.current !== gen || !audioBase64) {
         return "error";
@@ -840,6 +863,9 @@ export function useVoiceSession(
 
       const audio = new Audio(url);
       audio.preload = "auto";
+      if (resumeAtSec) audio.currentTime = resumeAtSec;
+      playingLineRef.current = { audioBase64, mimeType };
+      isResumedLineRef.current = resumeAtSec !== undefined;
       audioElRef.current = audio;
       audioBlobUrlRef.current = url;
       // Keep native <audio> playback outside WebAudio so hardware AEC3 cancels speaker echo cleanly.
@@ -886,6 +912,28 @@ export function useVoiceSession(
       });
     },
     [stopPlaybackInternal],
+  );
+
+  /** Plays a line, then listens, unless the line was cut off or the call moved on. */
+  const sayThenListen = useCallback(
+    async (line: SpokenLine, gen: number, resumeAtSec?: number) => {
+      setCallStatusSynced("speaking");
+      const outcome = await playBulbulAudio(
+        line.audioBase64,
+        line.mimeType,
+        gen,
+        resumeAtSec,
+      );
+      if (
+        sessionGenRef.current === gen &&
+        outcome !== "interrupted" &&
+        callStatusRef.current === "speaking" &&
+        !isRecordingRef.current
+      ) {
+        setCallStatusSynced("listening");
+      }
+    },
+    [playBulbulAudio, setCallStatusSynced],
   );
 
   const buildSessionState = useCallback((): VoiceTurnSessionState | null => {
@@ -971,16 +1019,10 @@ export function useVoiceSession(
       // Empty audio short-circuit: do NOT append blank turn or increment turnCount
       if (res.emptyAudio) {
         setMicNotice("No speech heard — try again");
-        setCallStatusSynced("speaking");
-        const outcome = await playBulbulAudio(res.audioBase64, res.audioMimeType, gen);
-        if (
-          sessionGenRef.current === gen &&
-          outcome !== "interrupted" &&
-          callStatusRef.current === "speaking" &&
-          !isRecordingRef.current
-        ) {
-          setCallStatusSynced("listening");
-        }
+        await sayThenListen(
+          { audioBase64: res.audioBase64, mimeType: res.audioMimeType },
+          gen,
+        );
         return;
       }
 
@@ -1024,7 +1066,7 @@ export function useVoiceSession(
         const cand = optionsRef.current.candidate;
         let preFiredDone = false;
         let preFiredError: unknown = null;
-        let preFiredPromise: Promise<void> | null = null;
+        let preFiredPromise: Promise<unknown> | null = null;
 
         if (cand && !scoringInFlightRef.current) {
           scoringInFlightRef.current = true;
@@ -1074,23 +1116,12 @@ export function useVoiceSession(
         return;
       }
 
-      setCallStatusSynced("speaking");
-      const playOutcome = await playBulbulAudio(
-        res.audioBase64,
-        res.audioMimeType,
+      await sayThenListen(
+        { audioBase64: res.audioBase64, mimeType: res.audioMimeType },
         gen,
       );
-      if (sessionGenRef.current !== gen) return;
-
-      if (
-        playOutcome !== "interrupted" &&
-        callStatusRef.current === "speaking" &&
-        !isRecordingRef.current
-      ) {
-        setCallStatusSynced("listening");
-      }
     },
-    [playBulbulAudio, releaseMicStream, runScorecard, setCallStatusSynced],
+    [playBulbulAudio, releaseMicStream, runScorecard, sayThenListen, setCallStatusSynced],
   );
 
   const submitPreparedAudioTurn = useCallback(
@@ -1191,19 +1222,33 @@ export function useVoiceSession(
         return;
       }
 
-      const pcm = new Float32Array(totalSamples);
+      const clip = new Float32Array(totalSamples);
       let offset = 0;
       for (const chunk of chunks) {
-        pcm.set(chunk, offset);
+        clip.set(chunk, offset);
         offset += chunk.length;
       }
+      const echoSamples = Math.min(captureEchoRef.current, totalSamples);
+      const pcm = clip.subarray(echoSamples);
+
+      const nothingSaid = (notice: string) => {
+        const cutOff = cutOffLineRef.current;
+        if (cutOff) {
+          setMicNotice(echoSamples > 0 ? ECHO_NOTICE : notice);
+          void sayThenListen(cutOff, gen, cutOff.atSec);
+          return;
+        }
+        setMicNotice(notice);
+        setCallStatusSynced("listening");
+      };
 
       const speech =
-        speechDetectorRef.current?.findSpeech(captureStartRef.current, totalSamples) ??
-        null;
+        speechDetectorRef.current?.findSpeech(
+          captureStartRef.current + echoSamples,
+          pcm.length,
+        ) ?? null;
       if (speech === "none" && captureOriginRef.current === "vad") {
-        setMicNotice(BACKGROUND_NOISE_NOTICE);
-        setCallStatusSynced("listening");
+        nothingSaid(BACKGROUND_NOISE_NOTICE);
         return;
       }
       if (speech !== null && speech !== "none") {
@@ -1222,18 +1267,17 @@ export function useVoiceSession(
       });
 
       if (!gated.passed) {
-        setMicNotice(
+        nothingSaid(
           gated.reason === "too_short"
             ? "Clip too short (<0.4s) — speak naturally"
             : BACKGROUND_NOISE_NOTICE,
         );
-        setCallStatusSynced("listening");
         return;
       }
 
       sendClip(gated.trimmed, gen);
     },
-    [clearRecInterval, resetPreRoll, sendClip, setCallStatusSynced],
+    [clearRecInterval, resetPreRoll, sayThenListen, sendClip, setCallStatusSynced],
   );
 
   useEffect(() => {
@@ -1307,7 +1351,8 @@ export function useVoiceSession(
       startingRecRef.current = false;
       pendingStopRef.current = false;
       noiseFloorRef.current = VAD_INITIAL_NOISE_FLOOR;
-      playbackEndedAtRef.current = 0;
+      playbackStoppedAtRef.current = 0;
+      echoMeterRef.current = createEchoMeter();
 
       if (closeContext) {
         const ctx = audioCtxRef.current;
@@ -1359,7 +1404,16 @@ export function useVoiceSession(
       const gen = sessionGenRef.current;
 
       // Instant <50ms barge-in if Asha is currently speaking
-      if (status === "speaking" || isPlayingAudioRef.current) {
+      const wasSpeaking = status === "speaking" || isPlayingAudioRef.current;
+      const talkedOver = wasSpeaking && origin === "vad";
+      cutOffLineRef.current =
+        talkedOver && playingLineRef.current && audioElRef.current
+          ? {
+              ...playingLineRef.current,
+              atSec: Math.max(0, audioElRef.current.currentTime - RESUME_REWIND_SEC),
+            }
+          : null;
+      if (wasSpeaking) {
         stopPlaybackInternal("interrupted");
         triggerBargeInFlash();
         setCallStatusSynced("listening");
@@ -1409,6 +1463,14 @@ export function useVoiceSession(
           (speechDetectorRef.current?.position() ?? 0) - preRoll.length;
         captureGenRef.current = gen;
         recStartedAtRef.current = performance.now();
+        captureEchoRef.current = echoSamplesInClip({
+          startedAt:
+            recStartedAtRef.current - (preRoll.length / TARGET_PCM_RATE) * 1000,
+          ashaStoppedAt: playbackStoppedAtRef.current,
+          echoTailMs: getEchoTailMs(),
+          echoLevel: echoMeterRef.current.level(),
+          talkedOver,
+        });
         pcmCapturingRef.current = true;
 
         isRecordingRef.current = true;
@@ -1539,6 +1601,7 @@ export function useVoiceSession(
       clearRecInterval,
       ensureMicStream,
       finalizePcmCapture,
+      getEchoTailMs,
       resetPreRoll,
       setCallStatusSynced,
       snapshotPreRoll,
@@ -1641,16 +1704,10 @@ export function useVoiceSession(
       transcriptRef.current = openingTranscript;
       setTranscript(openingTranscript);
 
-      setCallStatusSynced("speaking");
-      const outcome = await playBulbulAudio(res.audioBase64, res.audioMimeType, gen);
-      if (
-        sessionGenRef.current === gen &&
-        outcome !== "interrupted" &&
-        callStatusRef.current === "speaking" &&
-        !isRecordingRef.current
-      ) {
-        setCallStatusSynced("listening");
-      }
+      await sayThenListen(
+        { audioBase64: res.audioBase64, mimeType: res.audioMimeType },
+        gen,
+      );
     } catch (err) {
       if (sessionGenRef.current !== gen) return;
       setError(
@@ -1663,7 +1720,7 @@ export function useVoiceSession(
     ensureAudioContext,
     ensureMicStream,
     keepCallAudio,
-    playBulbulAudio,
+    sayThenListen,
     setCallStatusSynced,
     teardownImperative,
   ]);
@@ -1904,8 +1961,8 @@ export function useVoiceSession(
         if (status === "listening") {
           bargeSpeechTicks = 0;
 
-          // 300ms post-playback cooldown to prevent speaker echo tail false triggers
-          if (now - playbackEndedAtRef.current < VAD_POST_PLAYBACK_COOLDOWN_MS) {
+          // Post-playback cooldown to prevent speaker echo tail false triggers
+          if (now - playbackStoppedAtRef.current < getEchoTailMs()) {
             listenSpeechTicks = 0;
             return;
           }
@@ -1963,13 +2020,18 @@ export function useVoiceSession(
         if (status === "speaking") {
           listenSpeechTicks = 0;
 
-          // Disable Turn-0 auto-barge so speaker echo never cuts off Asha's opening greeting
-          if (turnCountRef.current < 1) {
+          // Disable Turn-0 auto-barge so speaker echo never cuts off Asha's opening greeting.
+          // Same for a line that echo already cut off once, or it could go on forever.
+          const canCutIn = turnCountRef.current >= 1 && !isResumedLineRef.current;
+          if (isPlayingAudioRef.current) {
+            echoMeterRef.current.hear(heard, !canCutIn);
+          }
+          if (!canCutIn) {
             bargeSpeechTicks = 0;
             return;
           }
 
-          if (isTalkingOver(heard)) {
+          if (isTalkingOver(heard, echoMeterRef.current.level())) {
             bargeSpeechTicks += 1;
             if (bargeSpeechTicks >= VAD_BARGE_CONSECUTIVE_TICKS) {
               bargeSpeechTicks = 0;
@@ -1992,7 +2054,7 @@ export function useVoiceSession(
         window.clearInterval(intervalId);
       }
     };
-  }, [beginCapture, ensureMicStream, stopRecorderInternal, vadLoopActive]);
+  }, [beginCapture, ensureMicStream, getEchoTailMs, stopRecorderInternal, vadLoopActive]);
 
   const maxTurns =
     serverMaxTurns ??

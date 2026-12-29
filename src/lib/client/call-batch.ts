@@ -1,8 +1,12 @@
 import { ParakhApiError, type TelephonyByokConfig } from "@/lib/client/api";
 import type { CandidateRecord } from "@/lib/types";
 
-/** Twilio starts one outbound call per second by default, so go no faster. */
-export const LIVE_CALL_GAP_MS = 1_100;
+/**
+ * Every call needs about three replies a minute from Sarvam 105B, and the basic plan
+ * allows 60. More calls than this and Asha would go quiet in the middle of them.
+ */
+export const MAX_CALLS_AT_ONCE = 15;
+const ROOM_CHECK_MS = 1_000;
 const MAX_RATE_LIMIT_RETRIES = 5;
 
 /** "test" checks each number and prepares the call. Only "live" rings phones. */
@@ -26,9 +30,62 @@ export function isPhoneLineReady(config: TelephonyByokConfig): boolean {
   return (
     config.accountId.trim().length > 0 &&
     config.authToken.trim().length > 0 &&
-    isValidE164(config.fromNumber) &&
-    isValidWssUrl(config.streamWssUrl)
+    isValidE164(config.fromNumber)
   );
+}
+
+export interface PhoneOff {
+  title: string;
+  detail: string;
+  /** What puts it right, as a button. */
+  fix: { label: string; opens: "phone line" | "sarvam key" };
+  /** Everything is filled in, so trying again may be enough. */
+  canRetry?: boolean;
+}
+
+/** Why Asha cannot ring phones right now, or null when she can. Browser calls work either way. */
+export function whyPhoneIsOff(
+  line: TelephonyByokConfig,
+  hasSarvamKey: boolean,
+  /** Why the last calls with this same login stopped. */
+  lastProblem: string | null = null,
+): PhoneOff | null {
+  const { accountId, authToken, fromNumber } = line;
+  if (![accountId, authToken, fromNumber].some((value) => value.trim())) {
+    return {
+      title: "No phone line connected",
+      detail: "Asha can’t ring phones without your own Plivo or Twilio login.",
+      fix: { label: "Connect your phone line", opens: "phone line" },
+    };
+  }
+  if (!isPhoneLineReady(line)) {
+    const missing = [
+      !accountId.trim() && (line.provider === "plivo" ? "Auth ID" : "Account SID"),
+      !authToken.trim() && "Auth Token",
+      !isValidE164(fromNumber) && "Caller ID with its country code, like +918045678900",
+    ].filter(Boolean);
+    return {
+      title: "Your phone login isn’t finished",
+      detail: `Still needed: ${missing.join(", ")}.`,
+      fix: { label: "Finish the phone login", opens: "phone line" },
+    };
+  }
+  if (!hasSarvamKey) {
+    return {
+      title: "Your Sarvam key is missing",
+      detail: "The phone line is connected, but real calls also need your own Sarvam key.",
+      fix: { label: "Add your Sarvam key", opens: "sarvam key" },
+    };
+  }
+  if (lastProblem) {
+    return {
+      title: "The phone line didn’t work",
+      detail: lastProblem,
+      fix: { label: "Change phone line", opens: "phone line" },
+      canRetry: true,
+    };
+  }
+  return null;
 }
 
 /** The number in +country form, or "" if the dial route would refuse it. */
@@ -45,40 +102,52 @@ export interface CallListRow {
   blocked?: string;
   /** Set when this person is left out unless the recruiter ticks them. */
   leftOut?: string;
+  /** Why someone who was called before is on the list again. */
+  note?: string;
 }
 
 /** Everyone in the job, with who gets called by default and why the rest don't. */
 export function buildCallList(
   candidates: CandidateRecord[],
   hasUnscoredCall: (candidateId: string) => boolean = () => false,
+  /** Browser calls ring nobody, so a missing or shared number does not matter. */
+  byPhone = true,
 ): CallListRow[] {
   const nameByPhone = new Map<string, string>();
 
   return candidates.map((candidate) => {
-    const phone = toCallablePhone(candidate.phone ?? "");
-    if (!phone) {
-      return {
-        candidate,
-        blocked: candidate.phone?.trim()
-          ? "Phone number looks wrong"
-          : "No phone number on the resume",
-      };
+    if (byPhone) {
+      const phone = toCallablePhone(candidate.phone ?? "");
+      if (!phone) {
+        return {
+          candidate,
+          blocked: candidate.phone?.trim()
+            ? "Phone number looks wrong"
+            : "No phone number on the resume",
+        };
+      }
+      const sameNumberAs = nameByPhone.get(phone);
+      if (sameNumberAs) {
+        return { candidate, blocked: `Same number as ${sameNumberAs}` };
+      }
+      nameByPhone.set(phone, candidate.name);
     }
-    const sameNumberAs = nameByPhone.get(phone);
-    if (sameNumberAs) {
-      return { candidate, blocked: `Same number as ${sameNumberAs}` };
-    }
-    nameByPhone.set(phone, candidate.name);
 
     if (hasUnscoredCall(candidate.id)) {
       return { candidate, leftOut: "Already called, waiting for a score" };
     }
+    const call = candidate.phoneCall?.status;
+    if (call === "calling" || call === "talking") {
+      return { candidate, blocked: "On a call now" };
+    }
     if (candidate.scorecard && !candidate.scorecard.shortCallGuardTriggered) {
-      return { candidate, leftOut: "Already screened" };
+      return {
+        candidate,
+        leftOut: candidate.phoneCall?.cutOff ? "Last call was cut off" : "Already screened",
+      };
     }
-    if (candidate.phoneCallAt) {
-      return { candidate, leftOut: "Phone call already placed" };
-    }
+    if (call === "no_answer") return { candidate, note: "No answer last time" };
+    if (candidate.scorecard) return { candidate, note: "Last call was too short" };
     return { candidate };
   });
 }
@@ -97,7 +166,7 @@ export interface CallRowState {
   message?: string;
 }
 
-function waitFor(ms: number, signal: AbortSignal): Promise<void> {
+export function waitFor(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) return resolve();
     const finish = () => {
@@ -110,22 +179,41 @@ function waitFor(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function describeFailure(err: unknown): CallRowState {
-  if (err instanceof ParakhApiError && err.status < 500) {
-    return { status: "failed", message: err.message };
-  }
-  return {
-    status: "unsure",
-    message: "The line dropped midway. Check if it rang before calling again.",
-  };
+/** The server answers below 500 only when it is certain that no phone rang. */
+export function mayHaveRung(err: unknown): boolean {
+  return !(err instanceof ParakhApiError && err.status < 500);
 }
 
-/** A bad login or caller number fails for everyone, so don't try the whole list. */
-function failsForEveryone(err: unknown): boolean {
+function describeFailure(err: unknown): CallRowState {
+  if (err instanceof ParakhApiError && !mayHaveRung(err)) {
+    return { status: "failed", message: err.message };
+  }
+  return { status: "unsure", message: "Lost the connection. Checking if it rang." };
+}
+
+/** Only ringing phones is out of the question. Browser calls still work. */
+function isPhoneProblem(err: unknown): boolean {
   return (
     err instanceof ParakhApiError &&
-    (err.code === "INVALID_BYOK_KEY" || err.code === "BAD_REQUEST")
+    (err.code === "PHONE_LOGIN_REJECTED" || err.code === "NOT_SET_UP")
   );
+}
+
+/** A bad login or empty Sarvam balance fails for everyone, so stop there. */
+function failsForEveryone(err: unknown): boolean {
+  return (
+    isPhoneProblem(err) ||
+    (err instanceof ParakhApiError &&
+      (err.code === "INVALID_BYOK_KEY" ||
+        err.code === "BAD_REQUEST" ||
+        err.status === 402))
+  );
+}
+
+export interface CallBatchStop {
+  reason: string;
+  /** The same calls would work in the browser. */
+  isPhoneProblem: boolean;
 }
 
 /**
@@ -137,7 +225,7 @@ export async function runCallBatch({
   dial,
   onRow,
   signal,
-  gapMs,
+  hasRoom = () => true,
   isStillListed = () => true,
   wait = waitFor,
 }: {
@@ -145,22 +233,23 @@ export async function runCallBatch({
   dial: (candidate: CandidateRecord) => Promise<unknown>;
   onRow: (candidateId: string, state: CallRowState) => void;
   signal: AbortSignal;
-  gapMs: number;
+  /** False while as many calls are running as Asha can handle. */
+  hasRoom?: () => boolean;
   /** Checked right before each call: the recruiter may have removed someone. */
   isStillListed?: (candidateId: string) => boolean;
   wait?: (ms: number, signal: AbortSignal) => Promise<void>;
-}): Promise<string | null> {
-  let started = 0;
-
+}): Promise<CallBatchStop | null> {
   for (const candidate of candidates) {
-    if (started > 0 && gapMs > 0 && !signal.aborted) await wait(gapMs, signal);
+    while (!signal.aborted && !hasRoom()) {
+      onRow(candidate.id, { status: "waiting", message: "Next, when a call ends" });
+      await wait(ROOM_CHECK_MS, signal);
+    }
     if (signal.aborted) return null;
     if (!isStillListed(candidate.id)) {
       onRow(candidate.id, { status: "not_called" });
       continue;
     }
 
-    started += 1;
     for (let attempt = 0; ; attempt += 1) {
       onRow(candidate.id, { status: "calling" });
       try {
@@ -168,10 +257,10 @@ export async function runCallBatch({
         onRow(candidate.id, { status: "done" });
         break;
       } catch (err) {
-        // Our own limit answers before anything is dialled, so retrying is safe.
+        // "Too fast" always comes before the phone rings, so retrying is safe.
         if (
           err instanceof ParakhApiError &&
-          err.code === "RATE_LIMITED" &&
+          err.status === 429 &&
           attempt < MAX_RATE_LIMIT_RETRIES
         ) {
           const seconds = Math.max(1, err.retryAfterSec ?? 5);
@@ -186,7 +275,12 @@ export async function runCallBatch({
 
         const failure = describeFailure(err);
         onRow(candidate.id, failure);
-        if (failsForEveryone(err)) return failure.message ?? "The calls could not start.";
+        if (failsForEveryone(err)) {
+          return {
+            reason: failure.message ?? "The calls could not start.",
+            isPhoneProblem: isPhoneProblem(err),
+          };
+        }
         break;
       }
     }

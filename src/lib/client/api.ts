@@ -13,6 +13,9 @@ import {
   type HealthResponse,
   type LanguageMode,
   type ParseResumeResponse,
+  type PhoneCallResult,
+  type PhoneInterviewRequest,
+  type PhoneResultsResponse,
   type RecordingResponse,
   type ScorecardRequest,
   type ScorecardResponse,
@@ -356,4 +359,48 @@ export async function telephonyDialApi(params: {
     throw await parseApiError(res);
   }
   return (await res.json()) as TelephonyDialResponse;
+}
+
+/** Rings one applicant (unless it is a dry run). Asha holds the interview from there. */
+export async function startPhoneInterviewApi(params: {
+  payload: PhoneInterviewRequest;
+  /** Left out for a dry run, which needs no logins. */
+  login?: { accountId: string; authToken: string; sarvamKey: string };
+}): Promise<void> {
+  const { payload, login } = params;
+  const res = await fetch("/api/telephony/interview", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(login
+        ? {
+            ...buildAuthHeaders(login.sarvamKey),
+            [TELEPHONY_ID_HEADER]: login.accountId.trim(),
+            [TELEPHONY_TOKEN_HEADER]: login.authToken.trim(),
+          }
+        : {}),
+    },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) throw await parseApiError(res);
+}
+
+export async function phoneResultsApi(callIds: string[]): Promise<PhoneCallResult[]> {
+  const res = await fetch("/api/telephony/interview/results", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ callIds }),
+  });
+  if (!res.ok) throw await parseApiError(res);
+  return ((await res.json()) as PhoneResultsResponse).results;
+}
+
+/** Clears the server's working copy of a call, once its answers are safe here. */
+export async function deletePhoneCallApi(callId: string): Promise<void> {
+  const res = await fetch("/api/telephony/interview", {
+    method: "DELETE",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ callId }),
+  });
+  if (!res.ok) throw await parseApiError(res);
 }

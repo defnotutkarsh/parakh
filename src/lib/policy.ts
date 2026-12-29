@@ -361,6 +361,8 @@ export interface DeterministicVerdictInput {
   transcript: TranscriptTurn[];
   stage2Enabled: boolean;
   stageReached: InterviewStage;
+  /** The phone line dropped or the caller hung up before the end. */
+  callCutOff?: boolean;
 }
 
 const CALL_SCORE_LABELS: Record<CallScoreKey, string> = {
@@ -390,13 +392,31 @@ export function findMissingCallScores(answers: Record<string, unknown>): CallSco
   return missing;
 }
 
-/** True when a scorecard has no real reading for this score, so 0 must not be shown. */
+/**
+ * Asha introducing the practical round is not enough: the applicant has to answer in it.
+ * The model scores a round nobody did as nearly 0, which would count against them.
+ */
+export function wasPracticalRoundReached(
+  transcript: TranscriptTurn[],
+  stageReached: InterviewStage,
+): boolean {
+  return (
+    stageReached === 2 && countCandidateTurns(transcript.filter((t) => t.stage === 2)) > 0
+  );
+}
+
+/** True when a scorecard has no real reading for this score, so its number must not be shown. */
 export function isCallScoreMissing(
-  scorecard: Pick<PrismScorecard, "missingScores" | "shortCallGuardTriggered">,
+  scorecard: Pick<
+    PrismScorecard,
+    "missingScores" | "shortCallGuardTriggered" | "practicalRoundNotReached"
+  >,
   key: CallScoreKey,
 ): boolean {
   return Boolean(
-    scorecard.shortCallGuardTriggered || scorecard.missingScores?.includes(key),
+    scorecard.shortCallGuardTriggered ||
+      scorecard.missingScores?.includes(key) ||
+      (key === "appliedRound" && scorecard.practicalRoundNotReached),
   );
 }
 
@@ -440,7 +460,8 @@ export interface DeterministicVerdictOutput {
  * call-completeness guard (<2 candidate turns -> HOLD), and calibrated Prism scores.
  *
  * Automatic REJECT needs a refusal on the call or genuinely weak call scores.
- * A resume gap alone, or a score the model never returned, goes to a human as HOLD.
+ * A resume gap alone, a score the model never returned, or low scores from a phone call
+ * that was cut off go to a human as HOLD.
  */
 export function computeDeterministicVerdict(
   input: DeterministicVerdictInput,
@@ -479,22 +500,22 @@ export function computeDeterministicVerdict(
     (f) => f.required !== false && f.status === "true",
   );
 
-  const stage2Completed = !input.stage2Enabled || input.stageReached === 2;
-  const composite =
-    input.stage2Enabled && input.stageReached === 2
-      ? Math.round(
-          input.scores.roleFit * 0.4 +
-            input.scores.communication * 0.25 +
-            input.scores.appliedRound * 0.35,
-        )
-      : Math.round(input.scores.roleFit * 0.55 + input.scores.communication * 0.45);
+  const practicalRoundCounts =
+    input.stage2Enabled && wasPracticalRoundReached(input.transcript, input.stageReached);
+  const stage2Completed = !input.stage2Enabled || practicalRoundCounts;
+  const composite = practicalRoundCounts
+    ? Math.round(
+        input.scores.roleFit * 0.4 +
+          input.scores.communication * 0.25 +
+          input.scores.appliedRound * 0.35,
+      )
+    : Math.round(input.scores.roleFit * 0.55 + input.scores.communication * 0.45);
 
   const missingScores = (input.missingScores ?? []).filter(
-    (key) => key !== "appliedRound" || (input.stage2Enabled && input.stageReached === 2),
+    (key) => key !== "appliedRound" || practicalRoundCounts,
   );
   const provedSkillOnCall =
-    input.stage2Enabled &&
-    input.stageReached === 2 &&
+    practicalRoundCounts &&
     input.scores.appliedRound >= STRONG_APPLIED_ROUND_PCT &&
     input.scores.communication >= STRONG_COMMUNICATION_PCT;
 
@@ -536,7 +557,8 @@ export function computeDeterministicVerdict(
     (composite < 45 || roleFitTooLow || input.scores.communication < 35);
 
   // Deterministic REJECT branch
-  if (refusedRequired.length > 0 || weakCallScores) {
+  const cutOffTooEarly = weakCallScores && input.callCutOff === true;
+  if (refusedRequired.length > 0 || (weakCallScores && !cutOffTooEarly)) {
     if (refusedRequired.length === 0) {
       policyReasons.push(
         `Calibrated Prism score below threshold (composite ${composite}%, role fit ${input.scores.roleFit}%, communication ${input.scores.communication}%).`,
@@ -578,7 +600,11 @@ export function computeDeterministicVerdict(
   }
 
   // Otherwise HOLD for recruiter review
-  if (missingScores.length > 0) {
+  if (cutOffTooEarly) {
+    policyReasons.push(
+      "The phone call was cut off, so the low scores reject nobody. Call again or decide yourself.",
+    );
+  } else if (missingScores.length > 0) {
     policyReasons.push("No automatic decision was made. Read the transcript or call again.");
   } else if (gapRequired.length > 0) {
     policyReasons.push(

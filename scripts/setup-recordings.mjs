@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Sets up call recordings: creates the private Supabase bucket if it is missing, then
- * proves it works by saving, playing back and deleting one tiny test clip.
+ * Sets up the storage for call recordings and phone interviews: creates the two private
+ * Supabase buckets if they are missing, then proves each one works by saving, playing
+ * back and deleting one tiny test file.
  *
  *   node scripts/setup-recordings.mjs
  *
@@ -10,7 +11,16 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const BUCKET = "call-recordings"; // same as RECORDINGS_BUCKET in src/lib/recordings.ts
+const BUCKETS = [
+  // same as RECORDINGS_BUCKET in src/lib/recordings.ts
+  { id: "call-recordings", types: ["audio/*"], test: { ext: "wav", type: "audio/wav" } },
+  // same as PHONE_CALLS_BUCKET in src/lib/phone-calls.ts
+  {
+    id: "phone-calls",
+    types: ["application/json", "audio/mpeg"],
+    test: { ext: "json", type: "application/json" },
+  },
+];
 
 function readSetting(name) {
   if (process.env[name]) return process.env[name].trim();
@@ -64,48 +74,51 @@ const buckets = await storage("GET", "/bucket/");
 if (!buckets.ok) {
   fail(`Supabase refused the key (${buckets.status}): ${buckets.text}`);
 }
-const existing = buckets.data.find((bucket) => bucket.id === BUCKET);
-if (existing?.public) {
-  fail(`The "${BUCKET}" bucket is public, so anyone with a link could listen. Make it private in the dashboard, then run this again.`);
-}
-if (existing) {
-  console.log(`✓ Private bucket "${BUCKET}" already exists`);
-} else {
-  const created = await storage("POST", "/bucket/", {
-    json: {
-      id: BUCKET,
-      name: BUCKET,
-      public: false,
-      file_size_limit: 2 * 1024 * 1024,
-      allowed_mime_types: ["audio/*"],
-    },
+
+for (const { id, types, test } of BUCKETS) {
+  const existing = buckets.data.find((bucket) => bucket.id === id);
+  if (existing?.public) {
+    fail(`The "${id}" bucket is public, so anyone with a link could open it. Make it private in the dashboard, then run this again.`);
+  }
+  if (existing) {
+    console.log(`✓ Private bucket "${id}" already exists`);
+  } else {
+    const created = await storage("POST", "/bucket/", {
+      json: {
+        id,
+        name: id,
+        public: false,
+        file_size_limit: 2 * 1024 * 1024,
+        allowed_mime_types: types,
+      },
+    });
+    if (!created.ok) fail(`Could not create "${id}" (${created.status}): ${created.text}`);
+    console.log(`✓ Created private bucket "${id}"`);
+  }
+
+  const testFile = `setup-check/${Date.now()}.${test.ext}`;
+  const testBody = Buffer.from('"parakh storage check"');
+
+  const saved = await storage("POST", `/object/${id}/${testFile}`, {
+    headers: { "Content-Type": test.type, "x-upsert": "true" },
+    body: testBody,
   });
-  if (!created.ok) fail(`Could not create the bucket (${created.status}): ${created.text}`);
-  console.log(`✓ Created private bucket "${BUCKET}"`);
+  if (!saved.ok) fail(`Could not save a test file in "${id}" (${saved.status}): ${saved.text}`);
+
+  const signed = await storage("POST", `/object/sign/${id}`, {
+    json: { expiresIn: 60, paths: [testFile] },
+  });
+  const link = signed.data?.[0]?.signedURL;
+  const opened = link ? await fetch(`${projectUrl}/storage/v1${link}`) : null;
+  const isSame = opened?.ok
+    ? Buffer.from(await opened.arrayBuffer()).equals(testBody)
+    : false;
+
+  const removed = await storage("DELETE", `/object/${id}`, {
+    json: { prefixes: [testFile] },
+  });
+  if (!isSame) fail(`Saved a test file in "${id}" but could not open it again: ${signed.text}`);
+  if (!removed.ok) fail(`Could not delete the test file in "${id}" (${removed.status}): ${removed.text}`);
+  console.log(`✓ Saved, opened and deleted a test file in "${id}"`);
 }
-
-const testFile = `setup-check/${Date.now()}.wav`;
-const testClip = Buffer.from("parakh recording check");
-
-const saved = await storage("POST", `/object/${BUCKET}/${testFile}`, {
-  headers: { "Content-Type": "audio/wav", "x-upsert": "true" },
-  body: testClip,
-});
-if (!saved.ok) fail(`Could not save a test clip (${saved.status}): ${saved.text}`);
-
-const signed = await storage("POST", `/object/sign/${BUCKET}`, {
-  json: { expiresIn: 60, paths: [testFile] },
-});
-const link = signed.data?.[0]?.signedURL;
-const played = link ? await fetch(`${projectUrl}/storage/v1${link}`) : null;
-const playedBack = played?.ok
-  ? Buffer.from(await played.arrayBuffer()).equals(testClip)
-  : false;
-
-const removed = await storage("DELETE", `/object/${BUCKET}`, {
-  json: { prefixes: [testFile] },
-});
-if (!playedBack) fail(`Saved a test clip but could not play it back: ${signed.text}`);
-if (!removed.ok) fail(`Could not delete the test clip (${removed.status}): ${removed.text}`);
-console.log("✓ Saved, played back and deleted a test clip");
-console.log("Recording is ready. Restart the app if it is running.");
+console.log("Recordings and phone interviews are ready. Restart the app if it is running.");

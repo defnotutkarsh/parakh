@@ -4,7 +4,9 @@ import { describe, it } from "node:test";
 type DetectorModule = typeof import("../src/lib/client/speech-detector");
 const {
   FRAME_SAMPLES,
+  createEchoMeter,
   createSpeechDetector,
+  echoSamplesInClip,
   isTalkingOver,
   soundsLikeSpeech,
   stillSpeaking,
@@ -149,14 +151,75 @@ describe("speech rules", () => {
     assert.equal(soundsLikeSpeech(at(0.023)), false);
     assert.equal(stillSpeaking(at(0.015)), true);
     assert.equal(stillSpeaking(at(0.014)), false);
-    assert.equal(isTalkingOver(at(0.08)), true);
-    assert.equal(isTalkingOver(at(0.07)), false);
+    assert.equal(isTalkingOver(at(0.08), 0), true);
+    assert.equal(isTalkingOver(at(0.07), 0), false);
   });
 
   it("interrupts Asha only for a voice that is also loud", () => {
     const heard = { noiseFloor: quietRoom };
-    assert.equal(isTalkingOver({ ...heard, rms: 0.1, speechChance: 0.9 }), true);
-    assert.equal(isTalkingOver({ ...heard, rms: 0.1, speechChance: 0.1 }), false); // door slam
-    assert.equal(isTalkingOver({ ...heard, rms: 0.03, speechChance: 0.9 }), false); // Asha's echo
+    assert.equal(isTalkingOver({ ...heard, rms: 0.1, speechChance: 0.9 }, 0), true);
+    assert.equal(isTalkingOver({ ...heard, rms: 0.1, speechChance: 0.1 }, 0), false); // door slam
+    assert.equal(isTalkingOver({ ...heard, rms: 0.03, speechChance: 0.9 }, 0), false); // Asha's echo
+  });
+});
+
+describe("Asha's echo", () => {
+  const voice = (rms: number) => ({ rms, noiseFloor: 0.005, speechChance: 0.9 });
+  const silence = { rms: 0.002, noiseFloor: 0.005, speechChance: 0.02 };
+  const afterGreeting = (heard: typeof silence) => {
+    const meter = createEchoMeter();
+    for (let tick = 0; tick < 80; tick += 1) meter.hear(heard, true); // about 5 s
+    return meter;
+  };
+  const speakers = afterGreeting(voice(0.1)).level();
+  const headphones = afterGreeting(silence).level();
+
+  it("does not let her interrupt herself on loud speakers", () => {
+    assert.equal(isTalkingOver(voice(0.12), 0), true); // what used to happen
+    assert.equal(isTalkingOver(voice(0.12), speakers), false);
+    assert.equal(isTalkingOver(voice(0.3), speakers), true); // someone right at the mic
+  });
+
+  it("lets a candidate on headphones cut in, even after talking softly for a while", () => {
+    const meter = afterGreeting(silence);
+    for (let tick = 0; tick < 60; tick += 1) meter.hear(voice(0.07), false);
+    assert.equal(isTalkingOver(voice(0.1), meter.level()), true);
+  });
+
+  it("forgets the echo when the candidate puts headphones on", () => {
+    const meter = afterGreeting(voice(0.1));
+    for (let tick = 0; tick < 300; tick += 1) meter.hear(silence, false);
+    assert.equal(isTalkingOver(voice(0.1), meter.level()), true);
+  });
+
+  const clip = { startedAt: 10_000, echoTailMs: 300 };
+
+  it("drops her voice and its tail from the start of a clip on speakers", () => {
+    const cutIn = { ...clip, ashaStoppedAt: 10_500, echoLevel: speakers };
+    assert.equal(echoSamplesInClip({ ...cutIn, talkedOver: true }), 800 * 16);
+    const answer = { ...clip, ashaStoppedAt: 9_900, echoLevel: speakers };
+    assert.equal(echoSamplesInClip({ ...answer, talkedOver: false }), 200 * 16);
+  });
+
+  it("keeps the first word of a candidate who cuts in on headphones", () => {
+    const cutIn = { ...clip, ashaStoppedAt: 10_500, echoLevel: headphones };
+    assert.equal(echoSamplesInClip({ ...cutIn, talkedOver: true }), 0);
+    // Pressing the button is different: nobody speaks before they press it
+    assert.equal(echoSamplesInClip({ ...cutIn, talkedOver: false }), 500 * 16);
+  });
+
+  it("drops nothing when she stopped long before the clip", () => {
+    const later = { ...clip, ashaStoppedAt: 5_000, talkedOver: false };
+    assert.equal(echoSamplesInClip({ ...later, echoLevel: speakers }), 0);
+    assert.equal(echoSamplesInClip({ ...later, echoLevel: headphones }), 0);
+  });
+
+  it("finds no speech in a clip that held only her voice", async () => {
+    // 500 ms of Asha, a 300 ms tail, then a silent room
+    const detector = await detectorHearing([...times(24, 1), ...times(30, 0)]);
+    const length = 54 * FRAME_SAMPLES;
+    assert.notEqual(detector.findSpeech(0, length), "none"); // what used to be sent
+    const echo = 800 * 16;
+    assert.equal(detector.findSpeech(echo, length - echo), "none");
   });
 });

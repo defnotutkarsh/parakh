@@ -92,6 +92,9 @@ const STATUS_TEXT: Record<CandidateStatus, { label: string; className: string }>
 
 function getStatusLine(candidate: CandidateRecord): string {
   const { label } = STATUS_TEXT[candidate.status];
+  const call = candidate.phoneCall?.status;
+  if (call === "calling") return "Ringing";
+  if (call === "talking") return "On the phone with Asha";
 
   if (candidate.scorecard) {
     if (candidate.scorecard.shortCallGuardTriggered) {
@@ -103,7 +106,8 @@ function getStatusLine(candidate: CandidateRecord): string {
       : label;
   }
 
-  if (candidate.phoneCallAt) return "Phone call placed";
+  if (call === "finished") return "Phone answers saved";
+  if (call === "no_answer") return "No answer on the phone";
 
   const openCount = candidate.flags.filter((f) => f.status !== "true").length;
   return openCount > 0

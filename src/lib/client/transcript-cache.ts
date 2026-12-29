@@ -26,7 +26,8 @@ export function transcriptKey(campaignId: string, candidateId: string): string {
 }
 
 const TRANSCRIPT_CACHE_STORAGE_KEY = "parakh.transcript-cache.v1";
-const MAX_TRANSCRIPT_CACHE_ENTRIES = 30;
+/** About 10 KB each, and browsers give a site 5 MB. */
+export const MAX_TRANSCRIPT_CACHE_ENTRIES = 200;
 
 const SERVER_TRANSCRIPT_SNAPSHOT: Record<string, CachedTranscriptEntry> = {};
 

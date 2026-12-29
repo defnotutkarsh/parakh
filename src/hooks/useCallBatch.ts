@@ -1,18 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { telephonyDialApi, type TelephonyByokConfig } from "@/lib/client/api";
+import { startPhoneInterviewApi, type TelephonyByokConfig } from "@/lib/client/api";
 import {
-  LIVE_CALL_GAP_MS,
+  MAX_CALLS_AT_ONCE,
   isPhoneLineReady,
+  mayHaveRung,
   runCallBatch,
   toCallablePhone,
   type CallBatchMode,
+  type CallBatchStop,
   type CallRowState,
 } from "@/lib/client/call-batch";
-import {
-  getClientCampaignSnapshot,
-  updateCampaignStore,
-} from "@/lib/client/campaigns";
-import type { CandidateRecord } from "@/lib/types";
+import { getClientCampaignSnapshot } from "@/lib/client/campaigns";
+import { listRunningCalls, setPhoneCall } from "@/lib/client/phone-results";
+import type { CandidateRecord, CompiledJD, LanguageMode } from "@/lib/types";
 
 export interface CallBatchRun {
   campaignId: string;
@@ -21,25 +21,19 @@ export interface CallBatchRun {
   /** One entry per person in this run. */
   rows: Record<string, CallRowState>;
   /** Why the run gave up before the end of the list. */
-  stopReason: string | null;
+  stop: CallBatchStop | null;
+  phoneLine: TelephonyByokConfig;
 }
 
 export interface CallBatchStart {
   campaignId: string;
   mode: CallBatchMode;
   candidates: CandidateRecord[];
-  roleTitle: string;
+  compiledJd: CompiledJD;
+  language: LanguageMode;
   phoneLine: TelephonyByokConfig;
+  sarvamKey: string;
 }
-
-/** Lets a test run work before a phone line is connected. Never used to dial. */
-const TEST_LINE: TelephonyByokConfig = {
-  provider: "plivo",
-  accountId: "",
-  authToken: "",
-  fromNumber: "+918045678900",
-  streamWssUrl: "wss://bridge.example.com/parakh-stream",
-};
 
 export function countHandled(run: CallBatchRun): number {
   return Object.values(run.rows).filter(
@@ -52,24 +46,6 @@ function isStillInJob(campaignId: string, candidateId: string): boolean {
     (camp) =>
       camp.id === campaignId && camp.candidates.some((c) => c.id === candidateId),
   );
-}
-
-/** Saved with the applicant, so a refresh can't ring the same people twice. */
-function rememberPhoneCall(campaignId: string, candidateId: string): void {
-  const phoneCallAt = new Date().toISOString();
-  updateCampaignStore((prev) => ({
-    ...prev,
-    campaigns: prev.campaigns.map((camp) =>
-      camp.id === campaignId
-        ? {
-            ...camp,
-            candidates: camp.candidates.map((c) =>
-              c.id === candidateId ? { ...c, phoneCallAt } : c,
-            ),
-          }
-        : camp,
-    ),
-  }));
 }
 
 /** Runs one list of calls at a time. It keeps going while other pages are open. */
@@ -89,13 +65,57 @@ export function useCallBatch() {
   }, [isRinging]);
 
   const start = useCallback(
-    async ({ campaignId, mode, candidates, roleTitle, phoneLine }: CallBatchStart) => {
+    async ({
+      campaignId,
+      mode,
+      candidates,
+      compiledJd,
+      language,
+      phoneLine,
+      sarvamKey,
+    }: CallBatchStart) => {
       if (abortRef.current || candidates.length === 0) return;
       const isLive = mode === "live";
-      const lineReady = isPhoneLineReady(phoneLine);
-      if (isLive && !lineReady) return;
+      if (!isPhoneLineReady(phoneLine) || !sarvamKey) return;
 
-      const line = lineReady ? phoneLine : TEST_LINE;
+      const callOne = async (candidate: CandidateRecord) => {
+        const callId = crypto.randomUUID();
+        // Noted before dialling, so a refresh can't lose the call or ring them twice
+        if (isLive) {
+          setPhoneCall(campaignId, candidate.id, {
+            id: callId,
+            at: new Date().toISOString(),
+            status: "calling",
+          });
+        }
+        try {
+          await startPhoneInterviewApi({
+            payload: {
+              callId,
+              provider: phoneLine.provider,
+              toNumber: toCallablePhone(candidate.phone),
+              fromNumber: phoneLine.fromNumber.trim(),
+              compiledJd,
+              candidate: {
+                id: candidate.id,
+                name: candidate.name,
+                flags: candidate.flags,
+                probeQuestions: candidate.probeQuestions,
+                facts: candidate.facts,
+              },
+              language,
+              dryRun: !isLive,
+            },
+            login: isLive ? { ...phoneLine, sarvamKey } : undefined,
+          });
+        } catch (err) {
+          if (isLive && !mayHaveRung(err)) {
+            setPhoneCall(campaignId, candidate.id, candidate.phoneCall, callId);
+          }
+          throw err;
+        }
+      };
+
       const controller = new AbortController();
       abortRef.current = controller;
       setRun({
@@ -105,33 +125,18 @@ export function useCallBatch() {
         rows: Object.fromEntries(
           candidates.map((c) => [c.id, { status: "waiting" } as CallRowState]),
         ),
-        stopReason: null,
+        stop: null,
+        phoneLine,
       });
 
-      const stopReason = await runCallBatch({
+      const stopped = await runCallBatch({
         // Sample applicants have made-up numbers that could belong to a stranger.
         candidates: isLive ? candidates.filter((c) => !c.isSample) : candidates,
         signal: controller.signal,
-        gapMs: isLive ? LIVE_CALL_GAP_MS : 0,
+        hasRoom: () => !isLive || listRunningCalls().length < MAX_CALLS_AT_ONCE,
         isStillListed: (candidateId) => isStillInJob(campaignId, candidateId),
-        dial: (candidate) =>
-          telephonyDialApi({
-            payload: {
-              provider: line.provider,
-              toNumber: toCallablePhone(candidate.phone),
-              fromNumber: line.fromNumber,
-              candidateName: candidate.name,
-              roleTitle,
-              streamWssUrl: line.streamWssUrl,
-              dryRun: !isLive,
-            },
-            accountId: isLive ? line.accountId : undefined,
-            authToken: isLive ? line.authToken : undefined,
-          }),
+        dial: callOne,
         onRow: (candidateId, state) => {
-          if (isLive && (state.status === "done" || state.status === "unsure")) {
-            rememberPhoneCall(campaignId, candidateId);
-          }
           setRun((prev) =>
             prev ? { ...prev, rows: { ...prev.rows, [candidateId]: state } } : prev,
           );
@@ -144,7 +149,7 @@ export function useCallBatch() {
           ? {
               ...prev,
               running: false,
-              stopReason,
+              stop: stopped,
               rows: Object.fromEntries(
                 Object.entries(prev.rows).map(([id, state]) => [
                   id,
@@ -162,5 +167,10 @@ export function useCallBatch() {
 
   const stop = useCallback(() => abortRef.current?.abort(), []);
 
-  return { run, start, stop };
+  /** Forgets the last result, so its problem no longer counts. */
+  const clear = useCallback(() => {
+    if (!abortRef.current) setRun(null);
+  }, []);
+
+  return { run, start, stop, clear };
 }

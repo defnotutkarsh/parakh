@@ -8,6 +8,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { flushSync } from "react-dom";
 import {
   SAMPLE_CANDIDATES,
   SAMPLE_COMPILED_JD,
@@ -25,13 +26,15 @@ import {
   EMPTY_TELEPHONY_CONFIG,
   ParakhApiError,
   compileJdApi,
+  deletePhoneCallApi,
   parseResumeApi,
   scorecardApi,
   type TelephonyByokConfig,
 } from "@/lib/client/api";
 import { countHandled, useCallBatch } from "@/hooks/useCallBatch";
+import { usePhoneResults } from "@/hooks/usePhoneResults";
 import { useVoiceSession } from "@/hooks/useVoiceSession";
-import { buildCallList } from "@/lib/client/call-batch";
+import { buildCallList, whyPhoneIsOff } from "@/lib/client/call-batch";
 import {
   computeCampaignKpis,
   createEmptyCampaign,
@@ -327,6 +330,20 @@ export default function ParakhAppPage() {
     [activeCampaign.candidates],
   );
 
+  // Without a working phone line, the call list switches to browser calls by itself
+  const lastRun = callBatch.run;
+  const phoneProblem =
+    lastRun?.stop?.isPhoneProblem && lastRun.phoneLine === telephonyConfig
+      ? lastRun.stop.reason
+      : null;
+  const phoneOff = useMemo(
+    () =>
+      lastRun?.running
+        ? null
+        : whyPhoneIsOff(telephonyConfig, byokKey.trim().length > 0, phoneProblem),
+    [lastRun?.running, telephonyConfig, byokKey, phoneProblem],
+  );
+
   const callList = useMemo(
     () =>
       buildCallList(activeCampaign.candidates, (candidateId) =>
@@ -334,8 +351,9 @@ export default function ParakhAppPage() {
           transcriptCache[transcriptKey(activeCampaign.id, candidateId)]
             ?.awaitingScore,
         ),
+        !phoneOff,
       ),
-    [activeCampaign.candidates, activeCampaign.id, transcriptCache],
+    [activeCampaign.candidates, activeCampaign.id, transcriptCache, phoneOff],
   );
   const toCallCount = callList.filter((row) => !row.blocked && !row.leftOut).length;
   const jobCallRun =
@@ -384,26 +402,34 @@ export default function ParakhAppPage() {
     [handleVoiceLatencyUpdate],
   );
 
+  /** Resolves to the error, or to null when the scorecard is there. */
   const handleRequestScorecard = useCallback(
     async ({
+      campaignId = activeCampaign.id,
       candidateId,
       transcript,
       stageReached,
       recordingId,
     }: {
+      /** Phone interviews can end while another job is open. */
+      campaignId?: string;
       candidateId: string;
       transcript: TranscriptTurn[];
       stageReached: InterviewStage;
       recordingId?: string;
-    }) => {
-      const compiledJd = activeCampaign.compiledJd;
-      const targetCandidate = activeCampaign.candidates.find(
+    }): Promise<unknown> => {
+      const campaign = getClientCampaignSnapshot().campaigns.find(
+        (camp) => camp.id === campaignId,
+      );
+      const compiledJd = campaign?.compiledJd;
+      const targetCandidate = campaign?.candidates.find(
         (c) => c.id === candidateId,
       );
-      if (!compiledJd || !targetCandidate) return;
+      if (!campaign || !compiledJd || !targetCandidate) return null;
 
-      const campaignId = activeCampaign.id;
-      const language = activeCampaign.language;
+      const { phoneCall } = targetCandidate;
+      const isFromPhone = Boolean(phoneCall && recordingId?.endsWith(phoneCall.id));
+      const language = campaign.language;
       const scopeKey = `${campaignId}::${candidateId}`;
       const isStillOnScreen = () => candidateScopeKeyRef.current === scopeKey;
 
@@ -416,7 +442,7 @@ export default function ParakhAppPage() {
         recordingId,
       });
       setScoringScopeKeys((prev) => [...prev, scopeKey]);
-      setScorecardError(null);
+      if (isStillOnScreen()) setScorecardError(null);
 
       try {
         const res = await scorecardApi(
@@ -433,6 +459,7 @@ export default function ParakhAppPage() {
             transcript,
             language,
             stageReached,
+            callCutOff: isFromPhone && phoneCall?.cutOff,
           },
           byokKey,
         );
@@ -451,6 +478,10 @@ export default function ParakhAppPage() {
                           scorecard: res.scorecard,
                           status: res.candidateStatus,
                           flags: res.scorecard.updatedFlags ?? c.flags,
+                          // A later browser call replaces the phone call that dropped
+                          ...(c.phoneCall?.cutOff && !isFromPhone
+                            ? { phoneCall: { ...c.phoneCall, cutOff: undefined } }
+                            : {}),
                         }
                       : c,
                   ),
@@ -460,7 +491,10 @@ export default function ParakhAppPage() {
         }));
 
         markTranscriptScored(campaignId, candidateId);
-        if (!isStillOnScreen()) return;
+        if (isFromPhone && phoneCall) {
+          void deletePhoneCallApi(phoneCall.id).catch(() => undefined);
+        }
+        if (!isStillOnScreen()) return null;
 
         handleVoiceLatencyUpdate({
           prismMs: res.latency.prismMs,
@@ -470,9 +504,10 @@ export default function ParakhAppPage() {
         });
 
         setDetailTab("scorecard");
+        return null;
       } catch (err) {
         // Whoever is on screen now has nothing to do with this error
-        if (!isStillOnScreen()) return;
+        if (!isStillOnScreen()) return err;
         setDetailTab("scorecard");
         if (err instanceof ParakhApiError) {
           setScorecardError({
@@ -485,12 +520,14 @@ export default function ParakhAppPage() {
               "Failed to generate scorecard. Check your connection and retry.",
           });
         }
+        return err;
       } finally {
         setScoringScopeKeys((prev) => prev.filter((key) => key !== scopeKey));
       }
     },
-    [activeCampaign, byokKey, handleVoiceLatencyUpdate],
+    [activeCampaign.id, byokKey, handleVoiceLatencyUpdate],
   );
+  usePhoneResults(handleRequestScorecard);
 
   const voiceSession = useVoiceSession({
     compiledJd: activeCampaign.compiledJd,
@@ -899,6 +936,13 @@ export default function ParakhAppPage() {
     }));
   };
 
+  const openCandidateAt = (candidateId: string, tab: DetailStageTab) => {
+    handleSelectCandidate(candidateId);
+    // Already reset above, so do not let the change of person go back to Overview
+    setTrackedScopeKey(`${activeCampaign.id}::${candidateId}`);
+    setDetailTab(tab);
+  };
+
   const handleRemoveCandidate = (candidateId: string) => {
     deleteCandidateTranscript(activeCampaign.id, candidateId);
     if (selectedCandidate?.id === candidateId) {
@@ -920,8 +964,11 @@ export default function ParakhAppPage() {
 
   const handleDedupeCandidates = () => {
     const { candidates, removedCount, removedIds, replacementMap } =
-      dedupeCampaignCandidates(activeCampaign.candidates, (id) =>
-        Boolean(transcriptCache[transcriptKey(activeCampaign.id, id)]),
+      dedupeCampaignCandidates(
+        activeCampaign.candidates,
+        (id) =>
+          Boolean(transcriptCache[transcriptKey(activeCampaign.id, id)]) ||
+          activeCampaign.candidates.some((c) => c.id === id && c.phoneCall),
       );
     if (removedCount === 0) return;
 
@@ -1094,14 +1141,31 @@ export default function ParakhAppPage() {
             run={jobCallRun}
             isBusyElsewhere={Boolean(callBatch.run?.running) && !jobCallRun}
             phoneLine={telephonyConfig}
+            phoneOff={phoneOff}
+            onRetryPhone={callBatch.clear}
+            browserCallWith={isCallActive ? selectedCandidate : null}
+            onStartBrowserCall={(candidateId) => {
+              // Put them on screen first: the call starts with whoever is selected
+              flushSync(() => openCandidateAt(candidateId, "call"));
+              void voiceSession.startCall();
+            }}
+            onReturnToBrowserCall={() => {
+              setCallListJobId(null);
+              setDetailTab("call");
+            }}
+            isScoring={(candidateId) =>
+              scoringScopeKeys.includes(`${activeCampaign.id}::${candidateId}`)
+            }
             onStart={(mode, candidates) => {
+              if (!activeCampaign.compiledJd) return;
               void callBatch.start({
                 campaignId: activeCampaign.id,
                 mode,
                 candidates,
-                roleTitle:
-                  activeCampaign.compiledJd?.roleTitle || activeCampaign.name,
+                compiledJd: activeCampaign.compiledJd,
+                language: activeCampaign.language,
                 phoneLine: telephonyConfig,
+                sarvamKey: byokKey.trim(),
               });
             }}
             onStop={callBatch.stop}
@@ -1109,6 +1173,8 @@ export default function ParakhAppPage() {
               setInspectorAtPhoneLine(true);
               setInspectorOpen(true);
             }}
+            onAddSarvamKey={() => setInspectorOpen(true)}
+            onOpenScorecard={(candidateId) => openCandidateAt(candidateId, "scorecard")}
             onAddResumes={handleTriggerUploadFromStage}
             onBack={() => setCallListJobId(null)}
           />

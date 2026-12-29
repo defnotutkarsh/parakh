@@ -20,7 +20,7 @@ Most freshers apply to 50+ roles and never even get a reply. Keyword ATS filters
 - **Calm 2-Pane Recruiter Workspace & Zero-Leak Candidate View:** Walk through `1. Overview`, `2. Live Call` (glowing Asha voice orb + transcript), and `3. Scorecard`, or switch to **Candidate View** where recruiter rubrics, other applicants, and API key controls disappear.
 - **Stranger-Tested Voice Reliability:** Hardware AEC3 echo cancellation preserved, speech found by [Silero VAD](https://huggingface.co/onnx-community/silero-vad) running in the browser (loudness check as backup), timings tuned from live stranger testing (`1350ms` silence hold, `500ms` pre-roll, `240ms` barge-in), debounced noisy-room Tap-to-Speak hint, live deleted-criteria pruning, and Push-to-Talk/text fallbacks.
 - **1-Click Mayura Translation & Auditable Shortlists:** Translate role briefs, live/saved transcripts, and hiring scorecards across English and all 10 Indian languages in one click. Every verdict combines calibrated **Sarvam Prism** behavioral anchors, verbatim **Sarvam 105B** quotes, deterministic TypeScript rules (`true` / `false` / `unknown`), and formula-safe CSV exports (`Hiring Report` + `Follow-up List`).
-- **Call Everyone in One Go (your own Plivo / Twilio line):** One button dials every applicant in a job who still needs a call, a new call every second or two, with live progress and a stop button. It skips people already screened or called, missing or wrong numbers, and duplicates. A test run checks the whole list without ringing anyone. Live phone audio needs your own `wss://` media bridge, and answers from phone calls do not come back as scorecards yet; browser calls need neither. Phone credentials stay in tab memory only.
+- **Call Everyone in One Go (your own Plivo / Twilio line):** One button rings every applicant in a job who still needs a call, up to 15 people at the same time, and Asha interviews each of them on the phone. Scorecards come back by themselves, with live status per person and a stop button. It skips people already screened, missing or wrong numbers, and duplicates. If the line drops, low scores alone never reject anyone. Without a working phone login it says what is missing and switches to browser calls, one applicant at a time. A test run checks the whole list without ringing anyone. No audio server to run: the phone company records each answer, Parakh plays Asha's reply, so there is a pause of a few seconds after each answer. Setup is [below](#phone-interviews-optional).
 
 ### Inside Parakh
 
@@ -98,7 +98,7 @@ flowchart LR
 ```bash
 cp .env.example .env.local        # add your SARVAM_API_KEY
 npm install
-node --test tests/*.test.ts       # 127 deterministic policy, prompt, audio, speech detection, ratelimit, recording, telephony & call-list unit tests
+node --test tests/*.test.ts       # 158 deterministic policy, prompt, audio, speech detection, ratelimit, recording, phone interview & call-list unit tests
 npm run dev                       # http://localhost:3000
 node scripts/smoke-api.mjs http://localhost:3000
 ```
@@ -112,5 +112,14 @@ Without setup, calls are not recorded and only the transcript is kept. To keep t
 3. Run `node scripts/setup-recordings.mjs`. It creates the private `call-recordings` bucket and checks that it works.
 
 Each spoken turn is saved as its own clip, in one folder per call. The applicant is told before the call and again by Asha, and can turn recording off. Play a call from the applicant's **Live call** tab, or open the folder in Supabase Storage. Deleting an applicant or a job does not delete the audio: use **Delete recording** first.
+
+### Phone interviews (optional)
+
+1. Set up Supabase as above. The same script also creates the private `phone-calls` bucket, which holds each call while it runs.
+2. Deploy. The phone company has to reach the site over https, so real calls do not work from `localhost`.
+3. In **Model settings**, add your Sarvam API key and your Plivo or Twilio login and number. This tab keeps them in memory only. While a call runs, the server keeps an encrypted copy, and deletes it when the call ends.
+4. Ring yourself first: add a resume with your own number, open **Call everyone**, and do a test run before the real call.
+
+Calls are billed to your phone and Sarvam accounts. Before calling India, check that your number and account are allowed to.
 
 Built solo by Utkarsh for `#SarvamYearEndHackathon` (`@SarvamAI` `@SarvamForDevs`).

@@ -1382,7 +1382,9 @@ export function CandidateDetailStage({
                           <span className="font-display text-2xl font-bold tracking-[-0.02em] text-ink tabular-nums">
                             {notScored ? (
                               <span className="text-base font-medium tracking-normal text-ink-secondary">
-                                Not scored yet
+                                {key === "appliedRound" && scorecard.practicalRoundNotReached
+                                  ? "Not reached"
+                                  : "Not scored yet"}
                               </span>
                             ) : (
                               <>

@@ -171,9 +171,9 @@ export function FrontDoor({
               Call every applicant in one go
             </h2>
             <p className="max-w-xl text-lg leading-relaxed text-ink-secondary">
-              Add the resumes and press call once. Parakh dials everyone who
-              still needs a call, a new one every second or two, from your own
-              Plivo or Twilio number.
+              Add the resumes and press call once. Asha rings everyone who
+              still needs a call, up to 15 at the same time, from your own Plivo
+              or Twilio number. The scorecards come back by themselves.
             </p>
           </div>
           <div className="space-y-3 lg:justify-self-end">
@@ -186,8 +186,8 @@ export function FrontDoor({
               Open the call list
             </button>
             <p className="max-w-xs text-sm leading-relaxed text-ink-muted">
-              Try it with a test run first. No phone rings. Real calls need your
-              phone account and an audio bridge.
+              Ringing phones needs your own phone account and Sarvam key. No
+              account yet? Test the same interview in your browser.
             </p>
           </div>
         </section>

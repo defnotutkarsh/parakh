@@ -4,6 +4,7 @@ import { createErrorResponse, handleRouteError } from "@/lib/sarvam";
 import {
   dialPlivoCall,
   dialTwilioCall,
+  resolvePublicHttpsOrigin,
   TelephonyUpstreamError,
   validateTelephonyDialInput,
 } from "@/lib/telephony";
@@ -18,21 +19,6 @@ import {
 } from "@/lib/types";
 
 export const maxDuration = 30;
-
-function resolvePublicHttpsOrigin(request: Request): string | null {
-  try {
-    const parsed = new URL(request.url);
-    const forwardedProto = request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
-    const forwardedHost = request.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
-    const proto = forwardedProto || parsed.protocol.replace(/:$/, "");
-    const host = (forwardedHost || parsed.host).toLowerCase();
-    if (proto !== "https") return null;
-    if (!host || host.startsWith("localhost") || host.startsWith("127.0.0.1")) return null;
-    return `https://${host}`;
-  } catch {
-    return null;
-  }
-}
 
 export async function POST(request: Request) {
   try {

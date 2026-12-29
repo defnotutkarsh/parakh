@@ -451,7 +451,7 @@ export function mergeUploadedCandidate(
         ? {
             ...incoming,
             id: existing.id,
-            ...(existing.phoneCallAt ? { phoneCallAt: existing.phoneCallAt } : {}),
+            ...(existing.phoneCall ? { phoneCall: existing.phoneCall } : {}),
           }
         : c,
     ),

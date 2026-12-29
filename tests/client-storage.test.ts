@@ -36,6 +36,7 @@ const {
   getClientTranscriptCacheSnapshot,
   markTranscriptScored,
   saveCandidateTranscript,
+  MAX_TRANSCRIPT_CACHE_ENTRIES,
   transcriptKey,
 } = (await import(`${srcUrl}lib/client/transcript-cache.ts`)) as CacheModule;
 const { dedupeCampaignCandidates, mergeUploadedCandidate } = (await import(
@@ -111,12 +112,12 @@ describe("saved call transcripts", () => {
 
   it("drops scored calls before unscored ones when the cache is full", () => {
     saveCandidateTranscript({ campaignId: "job-a", candidateId: "unscored", transcript: said("keep"), stageReached: 1 });
-    for (let i = 0; i < 40; i += 1) {
+    for (let i = 0; i < MAX_TRANSCRIPT_CACHE_ENTRIES + 10; i += 1) {
       saveCandidateTranscript({ campaignId: "job-a", candidateId: `c${i}`, transcript: said("x"), stageReached: 1 });
       markTranscriptScored("job-a", `c${i}`);
     }
     assert.ok(entryFor("job-a", "unscored"));
-    assert.ok(entryFor("job-a", "c39"));
+    assert.ok(entryFor("job-a", `c${MAX_TRANSCRIPT_CACHE_ENTRIES + 9}`));
     assert.equal(entryFor("job-a", "c0"), undefined);
   });
 
