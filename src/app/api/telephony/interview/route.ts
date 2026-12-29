@@ -21,6 +21,7 @@ import {
 import {
   dialPlivoCall,
   dialTwilioCall,
+  normalizeCallerIdE164,
   normalizeE164Phone,
   parseTelephonyProvider,
   resolvePublicHttpsOrigin,
@@ -51,7 +52,7 @@ function readCallPlan(body: Partial<PhoneInterviewRequest>): CallPlan | string {
   if (!provider) return "'provider' must be \"plivo\" or \"twilio\".";
   const to = normalizeE164Phone(body.toNumber, normalizeIndianPhone);
   if (!to.normalized) return `Applicant's number: ${to.error}`;
-  const from = normalizeE164Phone(body.fromNumber, normalizeIndianPhone);
+  const from = normalizeCallerIdE164(body.fromNumber);
   if (!from.normalized) return `Your caller number: ${from.error}`;
   const state = validateSessionState({
     compiledJd: body.compiledJd,

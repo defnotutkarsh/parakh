@@ -12,6 +12,7 @@ const {
   buildAnswerXml,
   computeHmacSha256Base64,
   escapeXml,
+  normalizeCallerIdE164,
   normalizeE164Phone,
   parseTelephonyProvider,
   redactStreamUrl,
@@ -47,8 +48,36 @@ describe("telephony E.164 phone validation", () => {
   it("rejects malformed, alphabetic, short, or invalid +91 numbers", () => {
     assert.equal(normalizeE164Phone("", normalizeIndianPhone).normalized, "");
     assert.equal(normalizeE164Phone("+911234567890", normalizeIndianPhone).normalized, "");
+    assert.equal(normalizeE164Phone("+912240001234", normalizeIndianPhone).normalized, "");
+    assert.equal(normalizeE164Phone("+911140001234", normalizeIndianPhone).normalized, "");
     assert.equal(normalizeE164Phone("+12345", normalizeIndianPhone).normalized, "");
     assert.equal(normalizeE164Phone("+9198765abcde", normalizeIndianPhone).normalized, "");
+  });
+});
+
+describe("telephony caller-ID (fromNumber) E.164 validation", () => {
+  it("accepts Indian landline/virtual DIDs and international E.164 caller IDs", () => {
+    assert.equal(normalizeCallerIdE164("+912240001234").normalized, "+912240001234");
+    assert.equal(normalizeCallerIdE164("+91 11 4000-1234").normalized, "+911140001234");
+    assert.equal(normalizeCallerIdE164("02240001234").normalized, "+912240001234");
+    assert.equal(normalizeCallerIdE164("+14155552671").normalized, "+14155552671");
+  });
+
+  it("rejects invalid lengths, leading-zero +91, empty, or alphabetic caller IDs", () => {
+    for (const invalid of [
+      null,
+      undefined,
+      "",
+      "   ",
+      "+91221234",
+      "+9122400012345",
+      "+910123456789",
+      "+91224000abcd",
+    ]) {
+      const res = normalizeCallerIdE164(invalid);
+      assert.equal(res.normalized, "", `Expected normalizeCallerIdE164 to reject ${String(invalid)}`);
+      assert.ok(res.error.length > 0);
+    }
   });
 });
 
@@ -193,5 +222,43 @@ describe("telephony dry-run dial validation", () => {
       indianNormalizer: normalizeIndianPhone,
     });
     assert.equal(badSsrf.ok, false);
+  });
+
+  it("accepts Indian landline/virtual DIDs and US E.164 as fromNumber while keeping toNumber strict", () => {
+    for (const [rawFrom, expectedFrom] of [
+      ["+912240001234", "+912240001234"],
+      ["+91 11 4000-1234", "+911140001234"],
+      ["02240001234", "+912240001234"],
+      ["+14155552671", "+14155552671"],
+    ] as const) {
+      const ok = validateTelephonyDialInput({
+        provider: "plivo",
+        toNumber: "+919876543210",
+        fromNumber: rawFrom,
+        streamWssUrl: "wss://voice.example.com/bridge",
+        dryRun: true,
+        indianNormalizer: normalizeIndianPhone,
+      });
+      assert.equal(ok.ok, true, `Expected fromNumber ${rawFrom} to be accepted`);
+      if (ok.ok) {
+        assert.equal(ok.data.fromNumber, expectedFrom);
+        assert.equal(ok.data.toNumber, "+919876543210");
+      }
+    }
+
+    for (const landlineTo of ["+912240001234", "+911140001234"]) {
+      const rejected = validateTelephonyDialInput({
+        provider: "plivo",
+        toNumber: landlineTo,
+        fromNumber: "+912240001234",
+        streamWssUrl: "wss://voice.example.com/bridge",
+        dryRun: true,
+        indianNormalizer: normalizeIndianPhone,
+      });
+      assert.equal(rejected.ok, false, `Expected toNumber ${landlineTo} to be rejected`);
+      if (!rejected.ok) {
+        assert.match(rejected.error, /^Invalid toNumber:/);
+      }
+    }
   });
 });

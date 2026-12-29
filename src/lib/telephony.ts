@@ -161,6 +161,59 @@ export function normalizeE164Phone(
   };
 }
 
+/**
+ * Validates and normalizes outbound caller ID (`fromNumber`) values in E.164 format.
+ * Unlike `normalizeE164Phone` (which restricts Indian destinations to mobile `[6-9]`),
+ * this allows 10-digit Indian landline and virtual DID numbers (`+91[1-9]\d{9}`, e.g.
+ * `+9122...`, `+9111...`, `+9144...`) as well as standard international E.164 numbers.
+ */
+export function normalizeCallerIdE164(raw: unknown): E164ValidationResult {
+  if (raw === null || raw === undefined) {
+    return { normalized: "", error: "Caller ID number is required." };
+  }
+  const trimmed = String(raw).trim();
+  if (!trimmed) {
+    return { normalized: "", error: "Caller ID number is required." };
+  }
+
+  // Reject alphabetic characters immediately
+  if (/[a-zA-Z]/.test(trimmed)) {
+    return { normalized: "", error: "Caller ID number cannot contain letters." };
+  }
+
+  const compact = trimmed.replace(/[\s().-]+/g, "");
+
+  if (compact.startsWith("+91")) {
+    if (/^\+91[1-9]\d{9}$/.test(compact)) {
+      return { normalized: compact, error: "" };
+    }
+    return {
+      normalized: "",
+      error: "Invalid +91 Indian caller ID (must be +91 followed by 10 digits not starting with 0).",
+    };
+  }
+
+  if (compact.startsWith("+")) {
+    if (/^\+[1-9]\d{7,14}$/.test(compact)) {
+      return { normalized: compact, error: "" };
+    }
+    return {
+      normalized: "",
+      error: "International caller ID must be valid E.164 (+ followed by 8 to 15 digits).",
+    };
+  }
+
+  const localIndianMatch = /^(?:0091|91|0)?([1-9]\d{9})$/.exec(compact);
+  if (localIndianMatch) {
+    return { normalized: `+91${localIndianMatch[1]}`, error: "" };
+  }
+
+  return {
+    normalized: "",
+    error: "Invalid caller ID number (use E.164 format like +912240001234 or +14155552671).",
+  };
+}
+
 function isPrivateOrReservedIpv4(host: string): boolean {
   const parts = host.split(".");
   if (parts.length !== 4) return false;
@@ -438,7 +491,7 @@ export function validateTelephonyDialInput(params: {
     return { ok: false, error: `Invalid toNumber: ${toCheck.error}` };
   }
 
-  const fromCheck = normalizeE164Phone(params.fromNumber, params.indianNormalizer);
+  const fromCheck = normalizeCallerIdE164(params.fromNumber);
   if (!fromCheck.normalized) {
     return { ok: false, error: `Invalid fromNumber: ${fromCheck.error}` };
   }
