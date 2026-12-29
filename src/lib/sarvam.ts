@@ -490,6 +490,7 @@ export async function sarvamTts(params: {
   speaker?: string;
   pace?: number;
   temperature?: number;
+  speechSampleRate?: 8000 | 16000 | 22050 | 24000 | 44100;
   apiKey?: string | null;
   timeoutMs?: number;
 }): Promise<TimedResult<{ audioBase64: string; audioMimeType: "audio/mpeg"; speaker: string }>> {
@@ -509,7 +510,7 @@ export async function sarvamTts(params: {
   const pace = params.pace ?? preset.pace ?? 1.03;
   const temperature = params.temperature ?? preset.temperature ?? 0.65;
 
-  const cacheKey = `${preset.ttsLanguageCode}|${speaker}|${pace}|${temperature}|${trimmedText}`;
+  const cacheKey = `${preset.ttsLanguageCode}|${speaker}|${pace}|${temperature}|${params.speechSampleRate ?? "default"}|${trimmedText}`;
   const cached = defaultTtsCache.get(cacheKey, isByok);
   if (cached) {
     return {
@@ -539,6 +540,7 @@ export async function sarvamTts(params: {
         temperature,
         enable_preprocessing: false,
         output_audio_codec: "mp3",
+        ...(params.speechSampleRate ? { speech_sample_rate: params.speechSampleRate } : {}),
       }),
     },
     timeoutMs: params.timeoutMs ?? DEFAULT_TIMEOUTS_MS.tts,

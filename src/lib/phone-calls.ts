@@ -23,16 +23,29 @@ import type { PhoneCallResult, VoiceTurnSessionState } from "@/lib/types";
 
 export const PHONE_CALLS_BUCKET = "phone-calls";
 
-const AUDIO_LINK_TTL_SEC = 60 * 60;
 /** The last answer may still be in the works when the caller hangs up. */
 export const SETTLE_MS = 15_000;
 /** If we never hear that a call ended, it surely has by now. */
 const GIVE_UP_MS = (CALL_LIMIT_SEC + 5 * 60) * 1000;
 
 const CALL_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+export const PHONE_AUDIO_FILE_RE = /^say-\d+-[0-9a-f-]+\.mp3$/i;
 
 export function isPhoneCallId(value: unknown): value is string {
   return typeof value === "string" && CALL_ID_RE.test(value);
+}
+
+export function isPhoneAudioFile(value: unknown): value is string {
+  return typeof value === "string" && PHONE_AUDIO_FILE_RE.test(value);
+}
+
+/** Clean .mp3 proxy URL with zero query string so telephony players accept it directly. */
+export function phoneAudioUrl(
+  origin: string,
+  call: { callId: string; key: string },
+  fileName: string,
+): string {
+  return `${origin.replace(/\/+$/, "")}/api/telephony/audio/${call.callId}/${call.key}/${fileName}`;
 }
 
 export interface PhoneStep {
@@ -119,20 +132,16 @@ export async function loadLockedLine(callId: string): Promise<string | null> {
   return (await load<{ locked: string }>(`${callId}/line.json`))?.locked ?? null;
 }
 
-/** Stores one of Asha's lines and returns a link the phone company can play. */
+/** Stores one of Asha's lines and returns a clean .mp3 link the phone company can play. */
 export async function savePhoneAudio(
-  callId: string,
+  call: { origin: string; callId: string; key: string },
   step: number,
   audioBase64: string,
 ): Promise<string> {
   // The random part keeps two attempts at one step from mixing up text and audio
-  const path = `${callId}/say-${step}-${randomUUID()}.mp3`;
-  await save(path, "audio/mpeg", Buffer.from(audioBase64, "base64"));
-  const res = await storageJson(`/object/sign/${PHONE_CALLS_BUCKET}/${path}`, "POST", {
-    expiresIn: AUDIO_LINK_TTL_SEC,
-  });
-  const { signedURL } = (await res.json()) as { signedURL: string };
-  return `${storageConfig()?.baseUrl ?? ""}${signedURL}`;
+  const fileName = `say-${step}-${randomUUID()}.mp3`;
+  await save(`${call.callId}/${fileName}`, "audio/mpeg", Buffer.from(audioBase64, "base64"));
+  return phoneAudioUrl(call.origin, call, fileName);
 }
 
 /** Returns the step that counts: this one, or the one that got there first. */

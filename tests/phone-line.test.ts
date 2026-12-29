@@ -28,8 +28,9 @@ const {
   phoneLink,
   readPhoneAnswer,
   unlockPhoneLine,
+  validatePlivoRecordingUrl,
 } = (await import(`${srcUrl}lib/phone-line.ts`)) as LineModule;
-const { describePhoneCall, isPhoneCallId } = (await import(
+const { describePhoneCall, isPhoneAudioFile, isPhoneCallId, phoneAudioUrl } = (await import(
   `${srcUrl}lib/phone-calls.ts`
 )) as CallsModule;
 
@@ -124,6 +125,186 @@ describe("recorded answers", () => {
     assert.equal(asked.length, 2, "asks again while the recording is not ready");
     assert.ok(asked.every((url) => url.startsWith("https://api.twilio.com/")));
   });
+
+  it("captures regional Plivo RecordUrl and rejects spoofed or unsafe URLs", () => {
+    const accountId = "MA_TEST_ACCOUNT_01";
+    const regionalUrl = `https://aps1.media.plivo.com/v1/Account/${accountId}/Recording/${callId}.wav`;
+    const globalMp3Url = `https://media.plivo.com/v1/Account/${accountId}/Recording/${callId}.mp3`;
+
+    assert.deepEqual(
+      readPhoneAnswer(
+        "plivo",
+        form({ RecordingID: callId, CallStatus: "in-progress", RecordUrl: regionalUrl }),
+      ),
+      { recordingId: callId, hungUp: false, recordingUrl: regionalUrl },
+    );
+
+    // Invalid or spoofed RecordUrl is dropped rather than attached
+    assert.deepEqual(
+      readPhoneAnswer(
+        "plivo",
+        form({
+          RecordingID: callId,
+          CallStatus: "in-progress",
+          RecordUrl: `https://aps1.media.plivo.com.evil.com/v1/Account/${accountId}/Recording/${callId}.wav`,
+        }),
+      ),
+      { recordingId: callId, hungUp: false },
+    );
+
+    // Strict SSRF + account/id validation
+    assert.equal(validatePlivoRecordingUrl(regionalUrl, accountId, callId), regionalUrl);
+    assert.equal(validatePlivoRecordingUrl(globalMp3Url, accountId, callId), globalMp3Url);
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `https://APS1.MEDIA.PLIVO.COM/v1/Account/${accountId}/Recording/${callId}.WAV`,
+        accountId,
+        callId,
+      ),
+      `https://aps1.media.plivo.com/v1/Account/${accountId}/Recording/${callId}.WAV`,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `https://aps1.media.plivo.com.evil.com/v1/Account/${accountId}/Recording/${callId}.wav`,
+        accountId,
+        callId,
+      ),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `https://aps1.media.plivo.com/v1/Account/OTHER_ACCOUNT/Recording/${callId}.wav`,
+        accountId,
+        callId,
+      ),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `https://aps1.media.plivo.com/v1/Account/${accountId}/Recording/00000000-0000-4000-8000-000000000000.wav`,
+        accountId,
+        callId,
+      ),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `http://aps1.media.plivo.com/v1/Account/${accountId}/Recording/${callId}.wav`,
+        accountId,
+        callId,
+      ),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(`${regionalUrl}?token=leak`, accountId, callId),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(`${regionalUrl}#frag`, accountId, callId),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `https://user:pass@aps1.media.plivo.com/v1/Account/${accountId}/Recording/${callId}.wav`,
+        accountId,
+        callId,
+      ),
+      null,
+    );
+    assert.equal(
+      validatePlivoRecordingUrl(
+        `https://aps1.media.plivo.com/v1/Account/${accountId}/Recording/../Recording/${callId}.wav`,
+        accountId,
+        callId,
+      ),
+      null,
+    );
+    assert.equal(validatePlivoRecordingUrl("", accountId, callId), null);
+    assert.equal(validatePlivoRecordingUrl(null, accountId, callId), null);
+  });
+
+  it("downloads Plivo recordings from validated regional URL directly", async (t) => {
+    const plivoLine = {
+      ...line,
+      provider: "plivo" as const,
+      accountId: "MA_TEST_ACCOUNT_01",
+    };
+    const regionalUrl = `https://aps1.media.plivo.com/v1/Account/${plivoLine.accountId}/Recording/${callId}.wav`;
+    const asked: string[] = [];
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      asked.push(url);
+      return new Response(new Uint8Array([9, 8, 7, 6]));
+    });
+
+    const answer = readPhoneAnswer(
+      "plivo",
+      form({ RecordingID: callId, RecordUrl: regionalUrl }),
+    );
+    assert.ok(answer);
+    const audio = await downloadAnswer(plivoLine, answer);
+    assert.equal(audio.size, 4);
+    assert.equal(audio.type, "audio/wav");
+    assert.deepEqual(asked, [regionalUrl]);
+  });
+
+  it("resolves regional Plivo recording_url via metadata API when RecordUrl is absent", async (t) => {
+    const plivoLine = {
+      ...line,
+      provider: "plivo" as const,
+      accountId: "MA_TEST_ACCOUNT_01",
+    };
+    const metadataUrl = `https://api.plivo.com/v1/Account/${plivoLine.accountId}/Recording/${callId}/`;
+    const regionalMp3Url = `https://aps1.media.plivo.com/v1/Account/${plivoLine.accountId}/Recording/${callId}.mp3`;
+    const asked: string[] = [];
+    let metaCalls = 0;
+
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      asked.push(url);
+      if (url === metadataUrl) {
+        metaCalls += 1;
+        if (metaCalls === 1) return new Response("finalizing", { status: 404 });
+        return Response.json({ recording_url: regionalMp3Url });
+      }
+      if (url === regionalMp3Url) {
+        return new Response(new Uint8Array([4, 5, 6]));
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+
+    const audio = await downloadAnswer(plivoLine, { recordingId: callId, hungUp: false });
+    assert.equal(audio.size, 3);
+    assert.equal(audio.type, "audio/mpeg");
+    assert.deepEqual(asked, [metadataUrl, metadataUrl, regionalMp3Url]);
+  });
+
+  it("refuses spoofed recording_url from Plivo metadata and falls back safely", async (t) => {
+    const plivoLine = {
+      ...line,
+      provider: "plivo" as const,
+      accountId: "MA_TEST_ACCOUNT_01",
+    };
+    const metadataUrl = `https://api.plivo.com/v1/Account/${plivoLine.accountId}/Recording/${callId}/`;
+    const fallbackUrl = `https://media.plivo.com/v1/Account/${plivoLine.accountId}/Recording/${callId}.wav`;
+    const asked: string[] = [];
+
+    t.mock.method(globalThis, "fetch", async (url: string) => {
+      asked.push(url);
+      if (url === metadataUrl) {
+        return Response.json({
+          recording_url: `https://aps1.media.plivo.com.evil.com/v1/Account/${plivoLine.accountId}/Recording/${callId}.wav`,
+        });
+      }
+      if (url === fallbackUrl) {
+        return new Response(new Uint8Array([1, 2]));
+      }
+      return new Response("unexpected", { status: 500 });
+    });
+
+    const audio = await downloadAnswer(plivoLine, callId);
+    assert.equal(audio.size, 2);
+    assert.equal(audio.type, "audio/wav");
+    assert.deepEqual(asked, [metadataUrl, fallbackUrl]);
+  });
 });
 
 describe("how a call is going", () => {
@@ -177,5 +358,24 @@ describe("how a call is going", () => {
     assert.equal(isPhoneCallId(callId), true);
     assert.equal(isPhoneCallId("../other"), false);
     assert.equal(isPhoneCallId(`${callId}/..`), false);
+  });
+
+  it("builds clean .mp3 audio proxy URLs with zero query string and validates filenames", () => {
+    const fileName = `say-0-${callId}.mp3`;
+    const url = phoneAudioUrl(`${line.origin}/`, { callId, key: "secretKey_1" }, fileName);
+    assert.equal(
+      url,
+      `${line.origin}/api/telephony/audio/${callId}/secretKey_1/${fileName}`,
+    );
+    assert.equal(new URL(url).search, "");
+    assert.ok(url.endsWith(".mp3"));
+
+    assert.equal(isPhoneAudioFile(fileName), true);
+    assert.equal(isPhoneAudioFile("say-12-abcdef01-2345.MP3"), true);
+    assert.equal(isPhoneAudioFile(`../${fileName}`), false);
+    assert.equal(isPhoneAudioFile(`${fileName}?token=1`), false);
+    assert.equal(isPhoneAudioFile("say-0-abc.wav"), false);
+    assert.equal(isPhoneAudioFile("line.json"), false);
+    assert.equal(isPhoneAudioFile(null), false);
   });
 });

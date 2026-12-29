@@ -86,7 +86,7 @@ async function handleAnswer(
 ): Promise<{ next: PhoneStep } | { retryUrl: string } | null> {
   const { callId, line } = call;
   const { state, recordingId } = current;
-  const audio = await downloadAnswer(line, answer.recordingId);
+  const audio = await downloadAnswer(line, answer);
   if (!(await hasSpeech(audio))) {
     after(() => deleteAnswer(line, answer.recordingId));
     return null;
@@ -99,9 +99,10 @@ async function handleAnswer(
     recorded: true,
     audioBlob: audio,
     audioFileName: "answer.wav",
+    ttsSampleRate: 44100,
   });
   const playUrl = await savePhoneAudio(
-    callId,
+    { origin: line.origin, callId, key: call.key },
     reply.emptyAudio ? step : step + 1,
     reply.audioBase64,
   );

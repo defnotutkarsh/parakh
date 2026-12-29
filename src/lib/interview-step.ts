@@ -152,6 +152,7 @@ export interface InterviewStepInput {
   audioBlob?: Blob;
   audioFileName?: string;
   candidateText?: string;
+  ttsSampleRate?: 8000 | 16000 | 22050 | 24000 | 44100;
 }
 
 export async function runInterviewStep({
@@ -163,6 +164,7 @@ export async function runInterviewStep({
   audioBlob,
   audioFileName,
   candidateText,
+  ttsSampleRate,
 }: InterviewStepInput): Promise<
   Omit<VoiceTurnResponse, "callToken" | "recordingId">
 > {
@@ -190,6 +192,7 @@ export async function runInterviewStep({
       text: openerText,
       language,
       apiKey: apiKey,
+      ...(ttsSampleRate ? { speechSampleRate: ttsSampleRate } : {}),
     });
 
     return {
@@ -253,6 +256,7 @@ export async function runInterviewStep({
       text: retryText,
       language,
       apiKey: apiKey,
+      ...(ttsSampleRate ? { speechSampleRate: ttsSampleRate } : {}),
     });
 
     return {
@@ -302,6 +306,7 @@ export async function runInterviewStep({
       text: closingText,
       language,
       apiKey: apiKey,
+      ...(ttsSampleRate ? { speechSampleRate: ttsSampleRate } : {}),
     });
 
     return {
@@ -539,6 +544,7 @@ export async function runInterviewStep({
         text: closingText,
         language,
         apiKey: apiKey,
+        ...(ttsSampleRate ? { speechSampleRate: ttsSampleRate } : {}),
       });
       return {
         mode: "turn",
@@ -605,6 +611,7 @@ export async function runInterviewStep({
     text: interviewerText,
     language,
     apiKey: apiKey,
+    ...(ttsSampleRate ? { speechSampleRate: ttsSampleRate } : {}),
   });
 
   const latency: LatencyBreakdown = {

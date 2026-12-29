@@ -137,6 +137,80 @@ export interface PhoneAnswer {
   recordingId: string;
   /** The caller hung up while speaking, so nobody will hear a reply. */
   hungUp: boolean;
+  /** Regional media URL reported by Plivo (validated before credentials are sent). */
+  recordingUrl?: string;
+}
+
+const PLIVO_MEDIA_HOST_RE = /^(?:[a-z0-9-]+\.)?media\.plivo\.com$/i;
+const PLIVO_MEDIA_EXT_RE = /\.(wav|mp3)$/i;
+
+const escapeRegExp = (value: string): string =>
+  value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function parsePlivoMediaParts(rawUrl: unknown): {
+  normalized: string;
+  path: string;
+  ext: string;
+} | null {
+  if (typeof rawUrl !== "string") return null;
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.includes("\\")) return null;
+
+  const match = /^https:\/\/([^/?#@:]+)(\/[^?#]+)$/i.exec(trimmed);
+  if (!match) return null;
+  const [, rawHost, rawPath] = match;
+  if (!PLIVO_MEDIA_HOST_RE.test(rawHost)) return null;
+
+  const extMatch = PLIVO_MEDIA_EXT_RE.exec(rawPath);
+  if (!extMatch) return null;
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    parsed.port ||
+    parsed.search ||
+    parsed.hash ||
+    parsed.hostname !== rawHost.toLowerCase() ||
+    parsed.pathname !== rawPath
+  ) {
+    return null;
+  }
+
+  return { normalized: parsed.toString(), path: rawPath, ext: extMatch[0] };
+}
+
+/**
+ * Accepts only a clean HTTPS Plivo media URL for this exact account and recording id,
+ * preventing SSRF or Basic Auth credential leakage to third-party or wrong-account hosts.
+ */
+export function validatePlivoRecordingUrl(
+  rawUrl: unknown,
+  accountId: string,
+  recordingId: string,
+): string | null {
+  if (!accountId || !recordingId) return null;
+  const parts = parsePlivoMediaParts(rawUrl);
+  if (!parts) return null;
+  const expectedBase = `/v1/Account/${encodeURIComponent(accountId)}/Recording/${encodeURIComponent(recordingId)}`;
+  if (parts.path.slice(0, -parts.ext.length) !== expectedBase) return null;
+  return parts.normalized;
+}
+
+function parsePlivoCallbackRecordingUrl(rawUrl: unknown, recordingId: string): string | null {
+  const parts = parsePlivoMediaParts(rawUrl);
+  if (!parts) return null;
+  const basePath = parts.path.slice(0, -parts.ext.length);
+  const pattern = new RegExp(
+    `^/v1/Account/[^/?#]+/Recording/${escapeRegExp(encodeURIComponent(recordingId))}$`,
+  );
+  return pattern.test(basePath) ? parts.normalized : null;
 }
 
 export function readPhoneAnswer(
@@ -150,16 +224,24 @@ export function readPhoneAnswer(
       : null;
   }
   const id = form.get("RecordingID") ?? "";
-  return /^[0-9a-f-]{16,64}$/i.test(id)
-    ? { recordingId: id, hungUp: form.get("CallStatus") === "completed" }
-    : null;
+  if (!/^[0-9a-f-]{16,64}$/i.test(id)) return null;
+  const recordingUrl = parsePlivoCallbackRecordingUrl(form.get("RecordUrl"), id);
+  return {
+    recordingId: id,
+    hungUp: form.get("CallStatus") === "completed",
+    ...(recordingUrl ? { recordingUrl } : {}),
+  };
 }
 
 /**
- * The address is built here, never taken from the request: it is fetched with the
+ * The address is built here, never taken blindly from the request: it is fetched with the
  * recruiter's login, which must not go to an address someone else picked.
  */
-function recordingAddress(line: PhoneLine, recordingId: string, use: "audio" | "delete"): string {
+function recordingAddress(
+  line: PhoneLine,
+  recordingId: string,
+  use: "audio" | "delete" | "metadata",
+): string {
   const account = encodeURIComponent(line.accountId);
   const id = encodeURIComponent(recordingId);
   if (line.provider === "twilio") {
@@ -175,15 +257,70 @@ const loginHeader = (line: PhoneLine) => ({
 });
 
 /** The recording is often not ready yet when we are told about it, so keep asking. */
-export async function downloadAnswer(line: PhoneLine, recordingId: string): Promise<Blob> {
+export async function downloadAnswer(
+  line: PhoneLine,
+  answerOrId: PhoneAnswer | string,
+): Promise<Blob> {
+  const recordingId = typeof answerOrId === "string" ? answerOrId : answerOrId.recordingId;
+  const rawRecordingUrl = typeof answerOrId === "string" ? undefined : answerOrId.recordingUrl;
+
+  if (line.provider === "twilio") {
+    let status = 0;
+    for (let attempt = 0; attempt < DOWNLOAD_TRIES; attempt += 1) {
+      if (attempt > 0) await new Promise((r) => setTimeout(r, DOWNLOAD_RETRY_MS));
+      const res = await fetch(recordingAddress(line, recordingId, "audio"), {
+        headers: loginHeader(line),
+        signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+      });
+      if (res.ok) return new Blob([await res.arrayBuffer()], { type: "audio/wav" });
+      status = res.status;
+      if (status === 401 || status === 403) break;
+    }
+    throw new Error(`Could not download the answer from ${line.provider} (HTTP ${status}).`);
+  }
+
+  // Plivo stores recordings on regional media hosts (e.g. aps1.media.plivo.com) and
+  // rejects cross-region requests with HTTP 403. Prefer a validated callback URL, then
+  // resolve the regional recording_url via Plivo's metadata API, falling back to default.
+  let audioUrl = validatePlivoRecordingUrl(rawRecordingUrl, line.accountId, recordingId);
+  let metadataChecked = audioUrl !== null;
   let status = 0;
+
   for (let attempt = 0; attempt < DOWNLOAD_TRIES; attempt += 1) {
     if (attempt > 0) await new Promise((r) => setTimeout(r, DOWNLOAD_RETRY_MS));
-    const res = await fetch(recordingAddress(line, recordingId, "audio"), {
+
+    if (!metadataChecked) {
+      try {
+        const metaRes = await fetch(recordingAddress(line, recordingId, "metadata"), {
+          headers: loginHeader(line),
+          signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
+        });
+        if (metaRes.ok) {
+          const meta = (await metaRes.json().catch(() => null)) as {
+            recording_url?: unknown;
+          } | null;
+          audioUrl = validatePlivoRecordingUrl(meta?.recording_url, line.accountId, recordingId);
+          metadataChecked = true;
+        } else if (metaRes.status === 404) {
+          status = 404;
+          continue;
+        } else {
+          metadataChecked = true;
+        }
+      } catch {
+        metadataChecked = true;
+      }
+    }
+
+    const downloadUrl = audioUrl ?? recordingAddress(line, recordingId, "audio");
+    const res = await fetch(downloadUrl, {
       headers: loginHeader(line),
       signal: AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS),
     });
-    if (res.ok) return new Blob([await res.arrayBuffer()], { type: "audio/wav" });
+    if (res.ok) {
+      const contentType = /\.mp3$/i.test(downloadUrl) ? "audio/mpeg" : "audio/wav";
+      return new Blob([await res.arrayBuffer()], { type: contentType });
+    }
     status = res.status;
     if (status === 401 || status === 403) break;
   }

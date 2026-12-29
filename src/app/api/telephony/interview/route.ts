@@ -74,7 +74,7 @@ function readCallPlan(body: Partial<PhoneInterviewRequest>): CallPlan | string {
  * Gets everything ready before dialling: Asha's greeting plays the moment someone
  * picks up, and a wrong Sarvam key shows up before any phone rings.
  */
-async function prepareCall(plan: CallPlan, line: PhoneLine): Promise<void> {
+async function prepareCall(plan: CallPlan, line: PhoneLine, key: string): Promise<void> {
   const { callId, state } = plan;
   const recordingId = newRecordingId(callId);
   const greeting = await runInterviewStep({
@@ -83,6 +83,7 @@ async function prepareCall(plan: CallPlan, line: PhoneLine): Promise<void> {
     apiKey: line.sarvamKey,
     isByok: true,
     recorded: true,
+    ttsSampleRate: 44100,
   });
   await savePhoneStep(callId, 0, {
     startedAt: Date.now(),
@@ -93,7 +94,7 @@ async function prepareCall(plan: CallPlan, line: PhoneLine): Promise<void> {
         { role: "interviewer", text: greeting.interviewerText, stage: 1, turnNumber: 0 },
       ],
     },
-    playUrl: await savePhoneAudio(callId, 0, greeting.audioBase64),
+    playUrl: await savePhoneAudio({ origin: line.origin, callId, key }, 0, greeting.audioBase64),
     isLast: false,
   });
   after(() =>
@@ -243,7 +244,7 @@ export async function POST(request: Request) {
 
     const forgetCall = () => after(() => deletePhoneCall(plan.callId).catch(console.error));
     try {
-      await prepareCall(plan, line);
+      await prepareCall(plan, line, key);
     } catch (err) {
       forgetCall();
       return notRungResponse(err);
