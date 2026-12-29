@@ -21,7 +21,8 @@ Freshers apply to 50 jobs and hear nothing back, because a keyword filter droppe
 1. Open the [live demo](https://parakh-voice.vercel.app), pick a language and press **Hear Asha's voice**.
 2. Press **Open recruiter workspace** and choose **Vikram Singh**. He has 4 months of experience, and the job asks for a year.
 3. Open **Live call** and press **Start voice screen**. Answer as Vikram, by voice or by typing.
-4. Press **End and score** to see the scorecard.
+4. Keep answering until the screen says **Part 2 of 2**, and finish the role-play with the customer.
+5. Press **End and score** to see the scorecard. Vikram needs the role-play: it is where he can show the skill his resume is missing.
 
 ## How it works
 
@@ -45,6 +46,23 @@ The AI scores the call. Fixed rules in [`policy.ts`](src/lib/policy.ts) turn tho
 
 A gap on the resume never rejects anyone on its own.
 
+### Live phone calls
+
+Asha can hold the whole interview on a normal phone call. The applicant needs no app, link or internet.
+
+```mermaid
+flowchart LR
+    RING["Plivo or Twilio<br/>rings the phone"] --> REC["Plivo or Twilio<br/>records the answer"]
+    REC --> STT["Saaras v4<br/>speech to text"]
+    STT --> NEXT["Prism and Sarvam 105B<br/>decide what to say next"]
+    NEXT --> TTS["Bulbul v4 Flash<br/>speaks as Asha"]
+    TTS --> PLAY["Plivo or Twilio<br/>plays the reply"]
+    PLAY -->|"next answer"| REC
+    PLAY -->|"interview done"| CARD["Scorecard<br/>in the recruiter's list"]
+```
+
+The recruiter connects their own Plivo or Twilio number. [Turn on phone interviews](#turn-on-phone-interviews-optional) has the steps.
+
 ### Call everyone in one go
 
 One press rings everyone in a job who still needs a call, up to 15 people at the same time, from your own Plivo or Twilio number. Scorecards come back by themselves. Parakh skips people already screened, duplicates, and missing or wrong numbers. A test run checks the whole list without ringing anyone.
@@ -53,7 +71,7 @@ No phone account? The same list works as browser calls, one applicant at a time.
 
 ![The call list with three sample applicants. No phone line is connected, so it offers browser calls](public/screenshots/call-list.png)
 
-> **Status:** phone interviews pass end-to-end tests against a simulated phone company, using the real Sarvam and Supabase services. They have not been tried on a real phone line yet.
+> **Status:** tried on a real phone line on 29 December 2026: the phone rang, Asha held the interview, and the scorecard came back. Ringing many people at once has so far been tested against a simulated phone company only.
 
 ### What the applicant sees
 
@@ -148,7 +166,7 @@ npm run dev
 
 | Command | What it does |
 |---|---|
-| `node --test tests/*.test.ts` | Runs the 168 unit tests. No key needed |
+| `node --test tests/*.test.ts` | Runs the 176 unit tests. No key needed |
 | `npm run lint` | Checks code style |
 | `npm run build` | Makes the production build |
 | `node scripts/smoke-api.mjs http://localhost:3000` | Tests the running app against the real Sarvam services. Uses credits |

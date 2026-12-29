@@ -59,7 +59,7 @@ export const inOut = (frame: number, from: number, to: number, fade = 10) =>
 
 // ---------- camera over a screenshot of the real app ----------
 
-interface CameraKey {
+export interface CameraKey {
   f: number;
   x: number;
   y: number;
@@ -67,7 +67,7 @@ interface CameraKey {
 }
 
 /** x and y are where to look, in the app's own pixels (1600 wide). z = 1 shows the full width. */
-function useCamera(keys: CameraKey[], width: number, height: number) {
+export function useCamera(keys: CameraKey[], width: number, height: number) {
   const frame = useCurrentFrame();
   const at = (pick: (key: CameraKey) => number) =>
     keys.length === 1
@@ -222,7 +222,7 @@ const Cinema: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </AbsoluteFill>
 );
 
-const BlackLine: React.FC<{ children: string; from: number; to: number }> = ({ children, from, to }) => {
+export const BlackLine: React.FC<{ children: string; from: number; to: number }> = ({ children, from, to }) => {
   const frame = useCurrentFrame();
   return (
     <AbsoluteFill style={{ background: "#000", alignItems: "center", justifyContent: "center" }}>
@@ -714,11 +714,12 @@ const Clip: React.FC<{ from: number; to: number; src: string; rate: number }> = 
   </Sequence>
 );
 
-export const HeardFilm: React.FC = () => {
+/** `silent` is for the demo video, which reuses the opening and the ending with its own sound. */
+export const HeardFilm: React.FC<{ silent?: boolean }> = ({ silent = false }) => {
   const frame = useCurrentFrame();
   return (
     <AbsoluteFill style={{ background: "#000" }}>
-      <Audio src={staticFile("heard/mix.wav")} />
+      {!silent && <Audio src={staticFile("heard/mix.wav")} />}
 
       <Between from={0} to={t.stamp}>
         <Clip from={0} to={t.stamp} src="heard/clips/paper-slow.mp4" rate={1.65} />

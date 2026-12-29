@@ -1,0 +1,210 @@
+[
+ {
+  "at": -0.02,
+  "what": "overview"
+ },
+ {
+  "at": 2.586,
+  "what": "aim",
+  "text": "Start voice screen",
+  "x": 509.66668701171875,
+  "y": 743.9166870117188,
+  "w": 210,
+  "h": 48
+ },
+ {
+  "at": 3.288,
+  "what": "click",
+  "text": "Start voice screen",
+  "x": 509.66668701171875,
+  "y": 743.9166870117188,
+  "w": 210,
+  "h": 48
+ },
+ {
+  "what": "asha-audio",
+  "turn": 0,
+  "at": 3.478,
+  "end": 11.789
+ },
+ {
+  "at": 11.808,
+  "what": "asha",
+  "turn": 0,
+  "text": "हैलो विक्रम! मैं आशा बोल रही हूँ, hiring team से। आपने Inside Sales Associate role के लिए apply किया था... अभी दो minute बात हो सकती है?",
+  "stage2": false
+ },
+ {
+  "what": "vikram",
+  "turn": 0,
+  "file": "v-go",
+  "stage2": false,
+  "at": 12.815,
+  "ms": 1280
+ },
+ {
+  "what": "asha-audio",
+  "turn": 1,
+  "at": 16.87,
+  "end": 25.111
+ },
+ {
+  "at": 25.191,
+  "what": "asha",
+  "turn": 1,
+  "text": "आपकी resume में campus event sponsor outreach calls का ज़िक्र है। उस दौरान आपने sponsors को contact कैसे किया, step by step बताइए?",
+  "stage2": false
+ },
+ {
+  "what": "vikram",
+  "turn": 1,
+  "file": "v-process",
+  "stage2": false,
+  "at": 26.205,
+  "ms": 5904
+ },
+ {
+  "what": "asha-audio",
+  "turn": 2,
+  "at": 34.421,
+  "end": 37.185
+ },
+ {
+  "at": 37.227,
+  "what": "asha",
+  "turn": 2,
+  "text": "उस process में follow-ups कैसे track किए?",
+  "stage2": false
+ },
+ {
+  "what": "vikram",
+  "turn": 2,
+  "file": "v-track",
+  "stage2": false,
+  "at": 38.247,
+  "ms": 5956
+ },
+ {
+  "what": "asha-audio",
+  "turn": 3,
+  "at": 46.562,
+  "end": 50.532
+ },
+ {
+  "at": 50.555,
+  "what": "asha",
+  "turn": 3,
+  "text": "कोई tough pricing objection आया था क्या, और उसे कैसे handle किया?",
+  "stage2": false
+ },
+ {
+  "what": "vikram",
+  "turn": 3,
+  "file": "v-price",
+  "stage2": false,
+  "at": 51.569,
+  "ms": 5851
+ },
+ {
+  "what": "asha-audio",
+  "turn": 4,
+  "at": 60.267,
+  "end": 67.277
+ },
+ {
+  "at": 67.284,
+  "what": "asha",
+  "turn": 4,
+  "text": "Vikram sir, आप Inside Sales Associate की role play करेंगी। मैं café owner की counterpart बनूँगी। क्या आप ready हैं?",
+  "stage2": true
+ },
+ {
+  "what": "vikram",
+  "turn": 4,
+  "file": "v-ready",
+  "stage2": true,
+  "at": 68.29,
+  "ms": 1306
+ },
+ {
+  "what": "asha-audio",
+  "turn": 5,
+  "at": 71.727,
+  "end": 75.527
+ },
+ {
+  "at": 75.545,
+  "what": "asha",
+  "turn": 5,
+  "text": "मैं अभी notebook से ही bill track करती हूँ। आपको क्या extra मिलेगा?",
+  "stage2": true
+ },
+ {
+  "what": "vikram",
+  "turn": 5,
+  "file": "v-pitch",
+  "stage2": true,
+  "at": 76.56,
+  "ms": 6609
+ },
+ {
+  "what": "asha-audio",
+  "turn": 6,
+  "at": 85.497,
+  "end": 89.562
+ },
+ {
+  "at": 89.643,
+  "what": "asha",
+  "turn": 6,
+  "text": "999 rupees महीने का plan अभी भी बहुत ज़्यादा लग रहा है।",
+  "stage2": true
+ },
+ {
+  "what": "vikram",
+  "turn": 6,
+  "file": "v-close",
+  "stage2": true,
+  "at": 90.655,
+  "ms": 5094
+ },
+ {
+  "what": "asha-audio",
+  "turn": 7,
+  "at": 98.231,
+  "end": 102.596
+ },
+ {
+  "at": 102.633,
+  "what": "asha",
+  "turn": 7,
+  "text": "Demo से मुझे तुरंत फायदा नहीं दिखेगा। पहले price कम हो तो बात बने।",
+  "stage2": true
+ },
+ {
+  "at": 102.662,
+  "what": "aim",
+  "text": "End and score",
+  "x": 878.3021240234375,
+  "y": 714.6666870117188,
+  "w": 172,
+  "h": 48
+ },
+ {
+  "at": 103.363,
+  "what": "click",
+  "text": "End and score",
+  "x": 878.3021240234375,
+  "y": 714.6666870117188,
+  "w": 172,
+  "h": 48
+ },
+ {
+  "at": 104.22,
+  "what": "score"
+ },
+ {
+  "at": 108.318,
+  "what": "quotes"
+ }
+]

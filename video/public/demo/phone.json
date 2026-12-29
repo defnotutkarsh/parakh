@@ -1,0 +1,141 @@
+[
+ {
+  "at": 0,
+  "what": "no-line"
+ },
+ {
+  "at": 0.906,
+  "what": "aim",
+  "text": "Connect your phone line",
+  "x": 749,
+  "y": 448,
+  "w": 257,
+  "h": 48
+ },
+ {
+  "at": 1.607,
+  "what": "click",
+  "text": "Connect your phone line",
+  "x": 749,
+  "y": 448,
+  "w": 257,
+  "h": 48
+ },
+ {
+  "at": 2.541,
+  "what": "drawer",
+  "x": 1376.5,
+  "y": 565.75,
+  "w": 407,
+  "h": 494.5
+ },
+ {
+  "at": 2.543,
+  "what": "type",
+  "text": "Auth ID",
+  "x": 1376.5,
+  "y": 599,
+  "w": 373,
+  "h": 34
+ },
+ {
+  "at": 3.653,
+  "what": "type",
+  "text": "Auth Token",
+  "x": 1376.5,
+  "y": 663,
+  "w": 373,
+  "h": 34
+ },
+ {
+  "at": 4.683,
+  "what": "type",
+  "text": "Caller ID",
+  "x": 1376.5,
+  "y": 728,
+  "w": 373,
+  "h": 34
+ },
+ {
+  "at": 6.031,
+  "what": "connected"
+ },
+ {
+  "at": 6.044,
+  "what": "list"
+ },
+ {
+  "at": 7.251,
+  "what": "aim",
+  "text": "Call 3 applicants",
+  "x": 503.25,
+  "y": 346,
+  "w": 196.5,
+  "h": 48
+ },
+ {
+  "at": 7.952,
+  "what": "click",
+  "text": "Call 3 applicants",
+  "x": 503.25,
+  "y": 346,
+  "w": 196.5,
+  "h": 48
+ },
+ {
+  "at": 8.879,
+  "what": "confirm"
+ },
+ {
+  "at": 8.881,
+  "what": "aim",
+  "text": "Ring 3 phones",
+  "x": 500,
+  "y": 467,
+  "w": 148,
+  "h": 48
+ },
+ {
+  "at": 9.581,
+  "what": "click",
+  "text": "Ring 3 phones",
+  "x": 500,
+  "y": 467,
+  "w": 148,
+  "h": 48
+ },
+ {
+  "at": 9.987,
+  "what": "ringing"
+ },
+ {
+  "at": 13.28,
+  "what": "talking"
+ },
+ {
+  "at": 17.872,
+  "what": "ready"
+ },
+ {
+  "at": 19.516,
+  "what": "aim",
+  "text": "Open the scorecard of Vikram",
+  "x": 1015.1484375,
+  "y": 574.75,
+  "w": 36,
+  "h": 40
+ },
+ {
+  "at": 20.216,
+  "what": "click",
+  "text": "Open the scorecard of Vikram",
+  "x": 1015.1484375,
+  "y": 574.75,
+  "w": 36,
+  "h": 40
+ },
+ {
+  "at": 20.321,
+  "what": "opened"
+ }
+]
