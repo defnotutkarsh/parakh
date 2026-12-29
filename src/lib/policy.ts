@@ -8,6 +8,7 @@
  */
 import type {
   CallScoreKey,
+  CandidateCriterionClaim,
   CandidateFacts,
   CandidateGender,
   CandidateRecord,
@@ -186,6 +187,26 @@ export interface PolicyEvaluationResult {
   paperNotes: string[];
 }
 
+/** Checks a resume claim against the length of experience the criterion asks for, if any. */
+function judgeClaimedLength(
+  label: string,
+  claim: CandidateCriterionClaim | undefined,
+  facts: CandidateFacts,
+): CandidateCriterionClaim | undefined {
+  const neededMonths = requiredExperienceMonths(label);
+  if (!claim || neededMonths === null) return claim;
+  const status = normalizeThreeValued(claim.status);
+  const months = claim.months ?? facts.relevantExperienceMonths;
+  if (typeof months !== "number" || (months === 0 && status === "true")) {
+    return status === "true"
+      ? { status: "unknown", evidence: "The resume does not say how long. Ask on the call." }
+      : claim;
+  }
+  // The role-wide figure can rule out a length, but only the criterion's own can prove one
+  if (typeof claim.months !== "number" && status !== "true") return claim;
+  return judgeExperienceLength(months, neededMonths, claim);
+}
+
 /**
  * Derives 3-valued policy flags and prioritized voice probe questions from
  * extracted resume facts against a compiled JD.
@@ -207,12 +228,12 @@ export function evaluateCandidatePolicy(params: {
 
   const claims = facts.criterionClaims ?? {};
   const flags: PolicyFlag[] = compiledJd.criteria.map((criterion) => {
-    const rawClaim = claims[criterion.id];
+    const rawClaim = judgeClaimedLength(criterion.label, claims[criterion.id], facts);
     const status = normalizeThreeValued(rawClaim?.status);
     const evidence = sanitizeValue(
       rawClaim?.evidence ||
         (status === "unknown" ? "Not stated on resume — verify on call." : ""),
-      140,
+      160,
     );
     return {
       criterionId: criterion.id,
@@ -420,6 +441,57 @@ export function isCallScoreMissing(
   );
 }
 
+const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+
+/** A length in one of these is an upper limit or something other than time worked. */
+const NOT_EXPERIENCE_LENGTH =
+  /\b(?:under|less than|up ?to|max(?:imum)?|within|join(?:ing)?|notice|contract|bond|commit(?:ment)?|stay|degree|diploma|course|age|aged|old|gap|freshers?)\b/i;
+
+/**
+ * Months of experience a requirement asks for: "1+ yr outbound calling" is 12, "2-4 years
+ * in sales" is 24. Null when it does not ask for a length of experience.
+ */
+export function requiredExperienceMonths(label: string): number | null {
+  if (NOT_EXPERIENCE_LENGTH.test(label)) return null;
+  const match = new RegExp(
+    `(?<![\\w.])(\\d+(?:\\.\\d+)?|${NUMBER_WORDS.join("|")})\\s*(?:(?:-|–|to)\\s*\\d+(?:\\.\\d+)?)?\\s*\\+?[\\s-]*(?:or more\\s+)?(years?|yrs?|months?|mos?)\\b`,
+    "i",
+  ).exec(label);
+  if (!match) return null;
+  const word = NUMBER_WORDS.indexOf(match[1].toLowerCase());
+  const amount = word >= 0 ? word : Number(match[1]);
+  const months = Math.round(/^y/i.test(match[2]) ? amount * 12 : amount);
+  return months > 0 ? months : null;
+}
+
+function describeMonths(months: number): string {
+  const [amount, unit] = months % 12 === 0 && months > 0 ? [months / 12, "year"] : [months, "month"];
+  return `${amount} ${unit}${amount === 1 ? "" : "s"}`;
+}
+
+/** Whole months from model output, or null when it gave no usable number. */
+export function readMonths(value: unknown): number | null {
+  const isNumber = typeof value === "number" || (typeof value === "string" && value.trim() !== "");
+  const months = isNumber ? Math.round(Number(value)) : NaN;
+  return Number.isFinite(months) && months >= 0 ? months : null;
+}
+
+/**
+ * The model reads how long someone worked, and this does the comparing: left to itself it
+ * accepts 4 busy months as "1+ yr". Its own note is kept only when it reached the same answer.
+ */
+function judgeExperienceLength(
+  months: number,
+  neededMonths: number,
+  model: { status?: unknown; evidence?: unknown },
+): Pick<PolicyFlag, "status" | "evidence"> {
+  const status = months >= neededMonths ? "true" : "false";
+  const summary = `About ${describeMonths(months)} of experience. The job asks for ${describeMonths(neededMonths)}.`;
+  const note = normalizeThreeValued(model.status) === status ? sanitizeValue(model.evidence) : "";
+  const full = `${summary} ${note}`.trim();
+  return { status, evidence: full.length <= 160 ? full : summary };
+}
+
 /**
  * Applies the post-call 105B audit onto the resume flags. `refusedOnCall` is set only
  * for an explicit refusal on a criterion that is `"false"`, and clears otherwise.
@@ -437,6 +509,19 @@ export function mergeUpdatedFlags(
     if (!entry || typeof entry !== "object") return flag;
     const obj = entry as Record<string, unknown>;
     const status = normalizeThreeValued(obj.status);
+    const neededMonths = requiredExperienceMonths(flag.label);
+    if (neededMonths !== null && flag.status !== "true") {
+      const onPaper = readMonths(obj.paperMonths);
+      const onCall = readMonths(obj.newMonths);
+      return {
+        ...flag,
+        // They never said how long, so the call settled nothing
+        ...(onPaper === null && onCall === null
+          ? {}
+          : judgeExperienceLength((onPaper ?? 0) + (onCall ?? 0), neededMonths, obj)),
+        refusedOnCall: false,
+      };
+    }
     return {
       ...flag,
       status,
@@ -1269,7 +1354,8 @@ export function applyPrismCriterionFallback(
       return flag;
     }
     const pct = Math.round(Math.max(0, Math.min(1, signal.probability)) * 100);
-    if (signal.choice === "met") {
+    // "Met" comes without a length, so it cannot settle how long someone worked
+    if (signal.choice === "met" && requiredExperienceMonths(flag.label) === null) {
       return {
         ...flag,
         status: "true",

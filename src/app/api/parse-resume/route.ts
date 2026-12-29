@@ -8,6 +8,7 @@ import {
   MAX_PROBE_LINE,
   normalizeIndianPhone,
   normalizeThreeValued,
+  readMonths,
   sanitizeValue,
 } from "@/lib/policy";
 import { buildResumeExtractionMessages } from "@/lib/prompts";
@@ -147,6 +148,7 @@ function normalizeExtractedFacts(
       criterionClaims[criterion.id] = {
         status: normalizeThreeValued(claimObj.status),
         evidence: sanitizeValue(claimObj.evidence, 140),
+        months: readMonths(claimObj.months),
       };
     } else {
       criterionClaims[criterion.id] = {

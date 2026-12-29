@@ -851,6 +851,7 @@ CRITICAL 3-VALUED RULES
 - For "probeLine": copy ONE concrete achievement or responsibility VERBATIM from the resume (carrying a real number, tool, or named task).
 - For "probeTopic": a neutral label of at most 6 words with no punctuation summarizing probeLine.
 - Count totalExperienceMonths and relevantExperienceMonths as whole integers using TODAY'S DATE (${params.istDate}). Use null if dates are missing; never fabricate duration.
+- When a criterion asks for a length of experience (like "1+ yr" or "6 months"), set its "months" to the total whole months of that kind of work on the resume, adding separate jobs. Count time worked, not calls, targets, or results. Use null when the resume gives no dates or length. For every other criterion, set "months" to null.
 
 ROLE CONTEXT
 Role: ${cleanInline(params.compiledJd.roleTitle, 80)}
@@ -881,7 +882,7 @@ Output ONLY valid JSON matching this exact shape (no markdown fences):
   "probeTopic": "string or null",
   "extractionNotes": "string or null",
   "criterionClaims": {
-    "<criterionId>": { "status": "true" | "false" | "unknown", "evidence": "short factual note from resume" }
+    "<criterionId>": { "status": "true" | "false" | "unknown", "evidence": "short factual note from resume", "months": 0 | null }
   }
 }`,
     },
@@ -1142,12 +1143,14 @@ RULES
   * Only change a paperStatus when the candidate clearly confirmed or contradicted it on the call.
   * If never discussed on the call, keep the paperStatus unchanged.
   * Never guess or collapse "unknown" to "false".
+  * When a label asks for a length of experience (like "1+ yr" or "6 months"), report whole months of that kind of work in two parts. "paperMonths": the months stated in its paperEvidence. "newMonths": the months the candidate described on this call for work that is NOT already in paperEvidence, added up. If they only talk about a job already in paperEvidence, "newMonths" is 0. Count time worked, not calls, customers, or results. Use null for a part where no length was given.
+  * For every other criterion, set "paperMonths" and "newMonths" to null.
   * Set "refused" to true ONLY when the candidate said on this call that they will not or cannot accept a condition of the job, such as its location, shift, travel, or joining date. Lacking experience or a skill is NEVER a refusal: keep "refused" false.
 - Output ONLY valid JSON (no markdown fences):
 {
   "quotes": ["verbatim candidate quote"],
   "criterionUpdates": {
-    "<criterionId>": { "status": "true" | "false" | "unknown", "evidence": "short factual basis", "refused": true | false }
+    "<criterionId>": { "status": "true" | "false" | "unknown", "evidence": "short factual basis", "paperMonths": 0 | null, "newMonths": 0 | null, "refused": true | false }
   }
 }`,
     },

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import type {
+  CandidateCriterionClaim,
   CandidateFacts,
   CandidateRecord,
   CompiledJD,
@@ -34,6 +35,7 @@ const {
   normalizeIndianPhone,
   normalizeThreeValued,
   PRISM_CRITERION_FALLBACK_MIN_PROB,
+  requiredExperienceMonths,
   reconcileCandidateCriteria,
   sanitizeValue,
   shouldStartStage2,
@@ -471,6 +473,124 @@ describe("fair-chance verdicts: gaps and missing scores never auto-reject", () =
       bengaluru_onsite_shift: { status: "true", evidence: "Now agrees" },
     });
     assert.equal(cleared.some((f) => f.refusedOnCall), false);
+  });
+});
+
+describe("length of experience after a call", () => {
+  const vikram = SAMPLE_CANDIDATES.find((c) => c.name === "Vikram Singh")!;
+  const judge = (update: Record<string, unknown>, paper: Partial<PolicyFlag> = {}) =>
+    mergeUpdatedFlags(
+      vikram.flags.map((f) => (f.criterionId === "outbound_experience" ? { ...f, ...paper } : f)),
+      { outbound_experience: update },
+    ).find((f) => f.criterionId === "outbound_experience")!;
+
+  it("reads how long a requirement asks for", () => {
+    const lengths: [string, number | null][] = [
+      ["1+ yr outbound calling or inside sales", 12],
+      ["2+ years of B2B sales experience", 24],
+      ["1-3 years in customer support", 12],
+      ["2 to 4 yrs in collections", 24],
+      ["At least 6 months of tele-calling", 6],
+      ["1.5 years in retail", 18],
+      ["Minimum two years handling escalations", 24],
+      ["3-year track record in field sales", 36],
+      ["Fluent Hinglish & English phone communication", null],
+      ["Handles 45+ calls a day", null],
+      ["0-2 years of experience", null],
+      ["Can join within 1 month", null],
+      ["Notice period of 2 months or less", null],
+      ["Willing to sign a 2 year bond", null],
+      ["3 year degree in commerce", null],
+      ["18+ years of age", null],
+      ["Freshers or up to 1 year of experience", null],
+    ];
+    for (const [label, months] of lengths) {
+      assert.equal(requiredExperienceMonths(label), months, label);
+    }
+  });
+
+  it("does not accept 4 or 10 busy months as a year, whatever the model says", () => {
+    const four = judge({ status: "true", evidence: "30 calls a day", paperMonths: 4, newMonths: 0 });
+    assert.equal(four.status, "false");
+    // The model's own note argued for the wrong answer, so it is dropped
+    assert.equal(four.evidence, "About 4 months of experience. The job asks for 1 year.");
+    assert.equal(four.refusedOnCall, false);
+    assert.equal(judge({ status: "true", newMonths: 10 }, { status: "unknown" }).status, "false");
+  });
+
+  it("adds the resume and the call together, even when the model forgets to", () => {
+    const update = { status: "false", evidence: "Only 6 months", paperMonths: 8, newMonths: 6 };
+    const total = judge(update);
+    assert.equal(total.status, "true");
+    assert.equal(total.evidence, "About 14 months of experience. The job asks for 1 year.");
+    assert.equal(judge({ status: "true", paperMonths: "4", newMonths: "12" }).status, "true");
+  });
+
+  it("changes nothing when nobody said how long", () => {
+    const vague = { status: "true", evidence: "Does lots of calls", paperMonths: null, newMonths: null };
+    assert.equal(judge(vague, { status: "unknown" }).status, "unknown");
+    assert.equal(judge(vague).status, "false");
+    assert.equal(judge({ status: "true", newMonths: "a while" }, { status: "unknown" }).status, "unknown");
+  });
+
+  it("never takes away a length the resume already proved", () => {
+    const kept = judge({ status: "true", evidence: "22 months", newMonths: 4 }, { status: "true" });
+    assert.equal(kept.status, "true");
+  });
+
+  it("applies the same check to the resume, so Asha still asks about it", () => {
+    const read = (claim: CandidateCriterionClaim, relevantExperienceMonths: number | null = null) =>
+      evaluateCandidatePolicy({
+        compiledJd: SAMPLE_COMPILED_JD,
+        facts: {
+          ...vikram.facts!,
+          relevantExperienceMonths,
+          criterionClaims: { ...vikram.facts!.criterionClaims, outbound_experience: claim },
+        },
+        phoneNormalized: "+919711445566",
+      });
+    const flag = (...args: Parameters<typeof read>) =>
+      read(...args).flags.find((f) => f.criterionId === "outbound_experience")!;
+
+    const busy = { status: "true", evidence: "50 cold calls a day", months: 4 } as const;
+    assert.equal(flag(busy).status, "false");
+    assert.ok(read(busy).probeQuestions.includes(SAMPLE_COMPILED_JD.criteria[0].probeHint));
+    assert.equal(flag({ status: "true", evidence: "", months: 15 }).status, "true");
+    assert.equal(flag({ status: "unknown", evidence: "", months: 15 }).status, "true");
+    // No dates: neither passed nor failed
+    assert.equal(flag({ status: "true", evidence: "60 calls a day", months: null }).status, "unknown");
+    assert.equal(flag({ status: "true", evidence: "60 calls a day", months: 0 }).status, "unknown");
+    // Without its own figure, the role-wide one can only rule a length out
+    assert.equal(flag({ status: "true", evidence: "" }, 4).status, "false");
+    assert.equal(flag({ status: "true", evidence: "" }, 22).status, "true");
+    assert.equal(flag({ status: "unknown", evidence: "" }, 22).status, "unknown");
+  });
+
+  it("reads the sample applicants the same way as before", () => {
+    for (const candidate of SAMPLE_CANDIDATES) {
+      const { flags } = evaluateCandidatePolicy({
+        compiledJd: SAMPLE_COMPILED_JD,
+        facts: candidate.facts!,
+        phoneNormalized: candidate.phone!,
+      });
+      assert.deepEqual(
+        flags.map((f) => f.status),
+        candidate.flags.map((f) => f.status),
+        candidate.name,
+      );
+    }
+  });
+
+  it("does not let a Prism guess stand in for a length, but still uses it elsewhere", () => {
+    const unknown = vikram.flags.map((f) => ({ ...f, status: "unknown" as const, required: true }));
+    const sure = { choice: "met", probability: 0.99 } as const;
+    const after = applyPrismCriterionFallback(unknown, {
+      outbound_experience: sure,
+      bengaluru_onsite_shift: sure,
+    });
+    const status = (id: string) => after.find((f) => f.criterionId === id)?.status;
+    assert.equal(status("outbound_experience"), "unknown");
+    assert.equal(status("bengaluru_onsite_shift"), "true");
   });
 });
 

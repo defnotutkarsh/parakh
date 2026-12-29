@@ -47,7 +47,8 @@ export interface PreCampaignValidation {
 }
 
 const CAMPAIGNS_STORAGE_KEY = "parakh.campaigns.v1";
-const PARSE_CACHE_STORAGE_KEY = "parakh.parse-cache.v1";
+// v2: v1 could hold resumes where a few busy months had passed as "1+ yr"
+const PARSE_CACHE_STORAGE_KEY = "parakh.parse-cache.v2";
 const MAX_PARSE_CACHE_ENTRIES = 36;
 const SAMPLE_CAMPAIGN_ID = "campaign-sample-cloudbreeze";
 const FIXED_SAMPLE_ISO = "2026-12-26T00:00:00.000Z";

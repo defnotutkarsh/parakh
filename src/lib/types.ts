@@ -304,6 +304,8 @@ export type CandidateStatus =
 export interface CandidateCriterionClaim {
   status: ThreeValued;
   evidence: string;
+  /** Months of this kind of work, only for a criterion that asks for a length of experience. */
+  months?: number | null;
 }
 
 export interface CandidateFacts {
